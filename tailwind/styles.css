@@ -128,8 +128,6 @@
   outline-offset: 2px;
 }
 
-.font-display { font-family: var(--font-display); }
-.font-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .text-kicker {
   font-family: var(--font-sans);
   font-size: 12px; line-height: 16px; font-weight: 700;
@@ -256,7 +254,6 @@
 .input-field:focus { outline: 2px solid var(--focus); outline-offset: 2px; border-color: var(--focus); }
 .input-field:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .field-help { margin-top: var(--space-2); font-size: 14px; line-height: 20px; color: var(--ink-muted); }
-.field-error { margin-top: var(--space-2); font-size: 14px; line-height: 20px; color: var(--signal-error); }
 .input-field[aria-invalid="true"] { border-color: var(--signal-error); }
 
 /* ---------- Cards ---------- */
@@ -345,7 +342,6 @@
 @media (hover: hover) { .draggable-item .drag-handle { opacity: 0; transition: opacity .15s ease; } .draggable-item:hover .drag-handle, .drag-handle:focus-visible { opacity: 1; } }
 .draggable-item { position: relative; }
 .draggable-item.dragging { opacity: 0.5; }
-.drag-placeholder { border: 2px dashed var(--line-control); border-radius: var(--radius-md); background: var(--surface-sunken); aspect-ratio: 2 / 3; }
 
 /* ---------- Rating badge ---------- */
 .rating-badge {
@@ -521,8 +517,8 @@
 
 /* =====================================================================
    TAPE LAYER — the VHS feel. Scanlines, CRT vignette, RGB split, the VCR
-   on-screen display (OSD) and tracking noise. Dial it with one class on
-   the page root: tape-clean, tape-worn (default), tape-rewound.
+   on-screen display (OSD) and tracking noise. The page root carries
+   tape-worn, the default setting.
    ===================================================================== */
 .dv-page {
   --scan: var(--scanline-opacity);
@@ -530,9 +526,7 @@
   --split: var(--rgb-split);
   --tracking: 1;
 }
-.tape-clean   { --scan: 0.1;  --vignette: 0;    --split: none; --tracking: 0; --grain-opacity: 0.05; }
 .tape-worn    { /* the defaults */ }
-.tape-rewound { --scan: 0.26; --vignette: 0.4;  --split: var(--rgb-split-strong); --grain-opacity: 0.11; }
 
 /* Scanlines + CRT vignette over the whole screen (fixed in the app).
    Dark lines on a 3px pitch: at the default they darken the page ~6%, so
@@ -560,20 +554,11 @@ body.dv-crt::before { position: fixed; }
   text-shadow: var(--split);
 }
 .osd-lg { font-size: 30px; line-height: 30px; }
-.osd-xl { font-size: 44px; line-height: 40px; }
 .osd-rose { color: var(--neon-rose); }
 .osd-dim { color: var(--ink-muted); }
 .osd-blink { animation: dv-blink 1.2s steps(1) infinite; }
 @keyframes dv-blink { 50% { opacity: 0; } }
 
-/* RGB split on display type: the misregistered-VHS look. Headings only. */
-.rgb-split { text-shadow: var(--split); }
-
-/* The tape stripe: three 80s sleeve bands. The header's bottom edge and the hero. */
-.tape-stripe {
-  height: 6px;
-  background: linear-gradient(180deg, var(--neon-rose) 0 2px, var(--neon-amber) 2px 4px, var(--neon-cyan) 4px 6px);
-}
 .header-bar { border-bottom: 0; }
 .header-bar::after {
   height: 6px; bottom: -6px;
@@ -925,16 +910,6 @@ body.dv-crt::before { position: fixed; }
 }
 
 /* =============================================================================
-   UTILITIES
-   ============================================================================= */
-
-@layer utilities {
-	.animate-spin {
-		animation: spin 1s linear infinite;
-	}
-}
-
-/* =============================================================================
    KEYFRAMES
    ============================================================================= */
 
@@ -946,10 +921,6 @@ body.dv-crt::before { position: fixed; }
 @keyframes slideOut {
 	from { transform: translateX(0); opacity: 1; }
 	to { transform: translateX(100%); opacity: 0; }
-}
-
-@keyframes spin {
-	to { transform: rotate(360deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
