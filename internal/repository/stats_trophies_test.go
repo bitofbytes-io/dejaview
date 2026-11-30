@@ -112,6 +112,8 @@ func TestAdvantageHolderEdgesPostgres(t *testing.T) {
 	if err := entries.Update(ctx, brazil, model.UpdateEntryInput{GroupNumber: &group1, PickedByPersonID: &picker.ID}); err != nil {
 		t.Fatal(err)
 	}
+	// Assert the holder after group compaction: the emptied group 2 is gone,
+	// so the advantage holder is read from group 1's last-picked entry.
 	holder, group, err := stats.GetAdvantageHolder(ctx)
 	if err != nil || group != 1 || holder == nil || *holder != picker {
 		t.Fatalf("advantage holder=%+v group=%d err=%v, want %s in group 1", holder, group, err, picker.Initial)
