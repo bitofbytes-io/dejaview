@@ -2,11 +2,11 @@ DejaView is a family movie night tracker: a watch list split into groups, who pi
 
 ## Principles
 
-1. **It's playing on a TV.** Scanlines, vignette and grain cover the whole screen, set by one tape-wear class on the page root: `tape-clean`, `tape-worn` (the default) or `tape-rewound`.
+1. **It's playing on a TV.** Scanlines, vignette and grain cover the whole screen, set by one tape-wear class on the page root, `tape-worn`.
 2. **The VCR talks in OSD.** VT323 is back, but only as the VCR's on-screen display: ▶ PLAY, the tape counter, kickers, big counter numbers. 20px and up, a few words at a time. Never sentences, buttons or form labels.
-3. **The big type is misregistered.** Display headings, the wordmark and OSD text carry `rgb-split`, the red and cyan ghost of a worn tape. Body text stays sharp.
+3. **The big type is misregistered.** Display headings, the wordmark and OSD text carry the `rgb-split` text-shadow, the red and cyan ghost of a worn tape. Body text stays sharp.
 4. **One neon sign.** `neon-rose` is the brand light: the primary action, the current place. The header wears the tape stripe (rose, amber, cyan). The other neons carry meaning: people, ratings, focus, rank one.
-5. **Readable under the tape.** Body text is Archivo at 16px or more. Scanlines darken one row in three; `ink` and `ink-muted` stay above 5.8:1 even on those rows at `tape-worn`.
+5. **Readable under the tape.** Body text is Archivo at 16px or more. Scanlines darken one row in three; `ink` and `ink-muted` stay above 5.8:1 even on those rows.
 
 ## Voice
 
@@ -37,7 +37,7 @@ Four families, all on Google Fonts:
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400..800;1,400&family=IBM+Plex+Mono:wght@400;500;600&family=Unbounded:wght@500..800&family=VT323&display=swap" rel="stylesheet">
 ```
 
-- **VT323** (`osd`): the VCR's on-screen display. `osd` 22px for ▶ PLAY, the tape counter, kickers and the marquee; `osd-lg` 30px for the average and top-five scores; `osd-xl` 44px for the family totals. Always uppercase. Never below 20px, never a sentence.
+- **VT323** (`osd`): the VCR's on-screen display. `osd` 22px for ▶ PLAY, the tape counter, kickers and the marquee; `osd-lg` 30px for the average and top-five scores; the family totals set `osd` type at 40px. Always uppercase. Never below 20px, never a sentence.
 - **Unbounded** (`display`): wide and heavy, the VHS-sleeve voice. Use it for `display-xl`, `display-lg`, `title` and `wordmark` only, never for paragraphs or buttons.
 - **Archivo** (`sans`): everything you read. `body` 16/24 is the default; `body-lg` for the synopsis; `body-sm` for metadata; `label` for uppercase kickers.
 - **IBM Plex Mono** (`mono`): numbers. Scores (`score`, `score-lg`), years, runtimes, counts (`meta`), always tabular.
@@ -48,18 +48,20 @@ Press Start 2P is gone and VT323 no longer sets body text. Those two were the ma
 
 ## Texture: the tape
 
-| Layer | Class | tape-clean | tape-worn | tape-rewound |
-| --- | --- | --- | --- | --- |
-| Scanlines (3px pitch, dark) | `dv-crt` | 0.10 | `scanline-opacity` 0.18 | 0.26 |
-| CRT vignette | `dv-crt` | off | `vignette-opacity` 0.28 | 0.40 |
-| Film grain | `dv-grain` | 0.05 | `grain-opacity` 0.08 | 0.11 |
-| RGB split on display and OSD type | `rgb-split`, `osd` | off | `rgb-split` | `rgb-split-strong` |
-| Tracking error band | `tracking-roll` + `tracking-band` | off | on | on |
+| Layer | Class | Value |
+| --- | --- | --- |
+| Scanlines (3px pitch, dark) | `dv-crt` | `scanline-opacity` 0.18 |
+| CRT vignette | `dv-crt` | `vignette-opacity` 0.28 |
+| Film grain | `dv-grain` | `grain-opacity` 0.08 |
+| RGB split on display and OSD type | `osd`, display headings | `rgb-split` |
+| Tracking error band | `tracking-roll` + `tracking-band` | on |
+
+`tape-worn` is the only wear level in the app. The lighter `tape-clean` and heavier `tape-rewound` levels were dropped because nothing used them. The `rgb-split-strong` token they used remains defined but unapplied.
 
 - Put `dv-page dv-grain dv-crt` on `<body>` and the layers on fixed pseudo-elements, so they cover the viewport, not the document.
 - Posters get their own scanlines (1.4 × the page's) and, on hover, the `chroma-edge`: a red and cyan ghost either side, like a tape slipping.
 - The tracking band is a VCR tracking error rolling down through the Trophy Room hero, edge to edge: the picture under it smears and washes out (a backdrop blur with a brightness and colour shift), with long horizontal noise streaks, a bright tear line on top and a fast sideways jitter. It is removed under `prefers-reduced-motion`, and the OSD blink stops.
-- The header's bottom edge is the tape stripe: 2px each of `neon-rose`, `neon-amber`, `neon-cyan`, with a soft rose glow.
+- The header's bottom edge is the tape stripe (drawn by `header-bar::after`): 2px each of `neon-rose`, `neon-amber`, `neon-cyan`, with a soft rose glow.
 
 ## Space, shape, depth
 
