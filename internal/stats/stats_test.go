@@ -1,4 +1,4 @@
-package handler
+package stats
 
 import (
 	"testing"
@@ -7,12 +7,12 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestCalculateTrophiesSelectsSimplePositiveWinners(t *testing.T) {
+func TestTrophiesSelectsSimplePositiveWinners(t *testing.T) {
 	daniel := testPerson("Daniel", "D")
 	jennifer := testPerson("Jennifer", "J")
 	caleb := testPerson("Caleb", "C")
 
-	trophies := calculateTrophies([]model.TrophyStats{
+	trophies := Trophies([]model.TrophyStats{
 		{
 			Person: daniel, AvgRatingReceived: 8.4, FullyRatedPicks: 2,
 			AvgRatingGiven: 7.1, RatingsGiven: 8,
@@ -38,11 +38,11 @@ func TestCalculateTrophiesSelectsSimplePositiveWinners(t *testing.T) {
 	assertTrophyWinner(t, trophies[2], "Movie Marathoner", caleb, "5h 20m of picks")
 }
 
-func TestCalculateTrophiesSharesExactTies(t *testing.T) {
+func TestTrophiesSharesExactTies(t *testing.T) {
 	aiden := testPerson("Aiden", "A")
 	caleb := testPerson("Caleb", "C")
 
-	trophies := calculateTrophies([]model.TrophyStats{
+	trophies := Trophies([]model.TrophyStats{
 		{Person: caleb, AvgRatingReceived: 8.25, FullyRatedPicks: 1},
 		{Person: aiden, AvgRatingReceived: 8.25, FullyRatedPicks: 1},
 	})
@@ -56,8 +56,8 @@ func TestCalculateTrophiesSharesExactTies(t *testing.T) {
 	}
 }
 
-func TestCalculateTrophiesLeavesIneligibleAwardsOpen(t *testing.T) {
-	trophies := calculateTrophies([]model.TrophyStats{{Person: testPerson("Daniel", "D")}})
+func TestTrophiesLeavesIneligibleAwardsOpen(t *testing.T) {
+	trophies := Trophies([]model.TrophyStats{{Person: testPerson("Daniel", "D")}})
 
 	for _, trophy := range trophies {
 		if len(trophy.Winners) != 0 {
@@ -69,11 +69,11 @@ func TestCalculateTrophiesLeavesIneligibleAwardsOpen(t *testing.T) {
 	}
 }
 
-func TestCalculateGenreSpotlight(t *testing.T) {
+func TestGenreSpotlight(t *testing.T) {
 	daniel := testPerson("Daniel", "D")
 	jennifer := testPerson("Jennifer", "J")
 
-	spotlight := calculateGenreSpotlight([]model.GenrePickStat{
+	spotlight := GenreSpotlight([]model.GenrePickStat{
 		{Person: daniel, Genre: "Drama", Picks: 1, TaggedPicks: 4, RatedPicks: 1, RatingTotal: 9},
 		{Person: daniel, Genre: "Horror", Picks: 3, TaggedPicks: 4, RatedPicks: 2, RatingTotal: 12},
 		{Person: jennifer, Genre: "Comedy", Picks: 2, TaggedPicks: 3, RatedPicks: 1, RatingTotal: 6},
@@ -102,17 +102,17 @@ func TestCalculateGenreSpotlight(t *testing.T) {
 	assertTrophyWinner(t, spotlight.Loyalist, "Genre Loyalist", daniel, "75% of picks in one genre")
 }
 
-func TestCalculateGenreSpotlightWaitsForEnoughData(t *testing.T) {
+func TestGenreSpotlightWaitsForEnoughData(t *testing.T) {
 	daniel := testPerson("Daniel", "D")
 
-	empty := calculateGenreSpotlight(nil)
+	empty := GenreSpotlight(nil)
 	if len(empty.PickerGenres) != 0 || empty.FamilyFavorite != nil || len(empty.Loyalist.Winners) != 0 || empty.Loyalist.Value == "" {
 		t.Errorf("empty spotlight = %+v", empty)
 	}
 
 	// One rated movie is too few to name a favorite genre, and two tagged
 	// picks are too few for the loyalist trophy.
-	sparse := calculateGenreSpotlight([]model.GenrePickStat{
+	sparse := GenreSpotlight([]model.GenrePickStat{
 		{Person: daniel, Genre: "Drama", Picks: 2, TaggedPicks: 2, RatedPicks: 1, RatingTotal: 9},
 	})
 	if sparse.FamilyFavorite != nil {
@@ -126,11 +126,11 @@ func TestCalculateGenreSpotlightWaitsForEnoughData(t *testing.T) {
 	}
 }
 
-func TestCalculateGenreSpotlightSharesLoyalistTies(t *testing.T) {
+func TestGenreSpotlightSharesLoyalistTies(t *testing.T) {
 	aiden := testPerson("Aiden", "A")
 	caleb := testPerson("Caleb", "C")
 
-	spotlight := calculateGenreSpotlight([]model.GenrePickStat{
+	spotlight := GenreSpotlight([]model.GenrePickStat{
 		{Person: caleb, Genre: "Western", Picks: 3, TaggedPicks: 3},
 		{Person: aiden, Genre: "Animation", Picks: 4, TaggedPicks: 4},
 	})
@@ -144,7 +144,7 @@ func TestCalculateGenreSpotlightSharesLoyalistTies(t *testing.T) {
 	}
 }
 
-func TestCalculateTasteMatchBuildsLowerTriangle(t *testing.T) {
+func TestTasteMatchBuildsLowerTriangle(t *testing.T) {
 	aiden := testPerson("Aiden", "A")
 	caleb := testPerson("Caleb", "C")
 	daniel := testPerson("Daniel", "D")
@@ -156,7 +156,7 @@ func TestCalculateTasteMatchBuildsLowerTriangle(t *testing.T) {
 	}
 	divisive := &model.DivisiveMovie{Title: "Cube", LowScore: 2, HighScore: 9}
 
-	match := calculateTasteMatch(stats, pairs, divisive)
+	match := TasteMatch(stats, pairs, divisive)
 
 	if len(match.Columns) != 2 || match.Columns[0] != aiden || match.Columns[1] != caleb {
 		t.Fatalf("columns = %+v, want Aiden and Caleb", match.Columns)
@@ -175,8 +175,8 @@ func TestCalculateTasteMatchBuildsLowerTriangle(t *testing.T) {
 	}
 }
 
-func TestCalculateTasteMatchNeedsTwoPeople(t *testing.T) {
-	match := calculateTasteMatch([]model.TrophyStats{{Person: testPerson("Daniel", "D")}}, nil, nil)
+func TestTasteMatchNeedsTwoPeople(t *testing.T) {
+	match := TasteMatch([]model.TrophyStats{{Person: testPerson("Daniel", "D")}}, nil, nil)
 	if len(match.Columns) != 0 || len(match.Rows) != 0 {
 		t.Errorf("one person built a matrix: %+v", match)
 	}
@@ -185,14 +185,14 @@ func TestCalculateTasteMatchNeedsTwoPeople(t *testing.T) {
 	}
 }
 
-func TestCalculateTasteMatchContrarian(t *testing.T) {
+func TestTasteMatchContrarian(t *testing.T) {
 	aiden := testPerson("Aiden", "A")
 	caleb := testPerson("Caleb", "C")
 	daniel := testPerson("Daniel", "D")
 	jennifer := testPerson("Jennifer", "J")
 
 	// Aiden strays furthest but has rated too few family-rated movies.
-	match := calculateTasteMatch([]model.TrophyStats{
+	match := TasteMatch([]model.TrophyStats{
 		{Person: aiden, AvgRatingGap: 4, GapRatings: 2},
 		{Person: caleb, AvgRatingGap: 2.4, GapRatings: 3},
 		{Person: daniel, AvgRatingGap: 1, GapRatings: 5},
