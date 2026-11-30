@@ -17,7 +17,7 @@ func TestMetricsAddrFileValidation(t *testing.T) {
 		value, want string
 		invalid     bool
 	}{
-		{" OfF\n", "", false}, {"[::1]:9501\n", "[::1]:9501", false}, {"bad/path:9464", "", true},
+		{" OfF\n", "", false}, {"[::1]:9501\n", "[::1]:9501", false}, {"9464", "", true},
 	} {
 		if err := os.WriteFile(path, []byte(tc.value), 0600); err != nil {
 			t.Fatal(err)

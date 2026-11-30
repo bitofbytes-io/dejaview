@@ -119,7 +119,7 @@ The image declares a Docker `HEALTHCHECK` that requests `/health` on `127.0.0.1`
 
 ### Metrics
 
-`METRICS_ADDR` is trimmed and `off` is case-insensitive. Other values must be a valid IP address or hostname plus a numeric port from 0 to 65535 (IPv6 addresses need brackets). Invalid syntax stops startup; validation does not resolve hostnames. Keep the metrics port private and never publish it through Docker or the public proxy.
+`METRICS_ADDR` is trimmed and `off` is case-insensitive. Other values must be `host:port` with a numeric port from 0 to 65535 (IPv6 addresses need brackets). A malformed `host:port` or bad port stops startup; the host itself is not checked, so an unusable host fails when the listener starts, which is logged and non-fatal. Keep the metrics port private and never publish it through Docker or the public proxy.
 
 Prometheus metrics are served at `GET /metrics` on a separate internal listener (`METRICS_ADDR`, default `:9464`), never on the public port, so a reverse proxy routing the app port can't expose them. Scrape it over a private network only, and don't publish the port. `METRICS_ADDR=off` disables the listener. If the address can't be bound, the app logs the error and keeps running without it.
 
