@@ -54,7 +54,7 @@ Text fields and selects share one class, `input-field`: a `surface-sunken` well 
 - 48px tall, 16px text. Never smaller: iOS zooms into anything under 16px.
 - Label above with `field-label` (uppercase `label` style, `ink-muted`). Placeholder is `ink-faint` and is never the only label.
 - Focus is the shared `focus` ring: 2px solid `neon-cyan`, 2px offset. No glow.
-- Errors: set `aria-invalid="true"` and put the message in `field-error` below, in words.
+- Errors: set `aria-invalid="true"` and put the message below the field in `field-help` styling (`ink-muted`), in words.
 - Selects use the same class; `color-scheme: dark` keeps the native menu dark.
 
 ### Consumer supplies

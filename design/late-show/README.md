@@ -25,4 +25,4 @@ Poster art in the mockups is placeholder shapes; the real TMDB posters fill the 
 
 ## Tape wear
 
-All the texture is set by one class on `<body>`: `tape-clean`, `tape-worn` (the default) or `tape-rewound`. See the Texture section of the brand book for what each level changes.
+All the texture is set by one class on `<body>`: `tape-worn`. It is the only tape-wear setting the app ships; the lighter `tape-clean` and heavier `tape-rewound` variants were removed because nothing used them. See the Texture section of the brand book for what it sets.
