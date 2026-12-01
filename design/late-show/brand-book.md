@@ -37,7 +37,7 @@ Four families, all on Google Fonts:
 <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400..800;1,400&family=IBM+Plex+Mono:wght@400;500;600&family=Unbounded:wght@500..800&family=VT323&display=swap" rel="stylesheet">
 ```
 
-- **VT323** (`osd`): the VCR's on-screen display. `osd` 22px for ▶ PLAY, the tape counter, kickers and the marquee; `osd-lg` 30px for the average and top-five scores; the family totals set `osd` type at 40px. Always uppercase. Never below 20px, never a sentence.
+- **VT323** (`osd`): the VCR's on-screen display. `osd` 22px for ▶ PLAY, the tape counter, kickers and the marquee; `osd-lg` 30px for the average and top-five scores; the family totals set `osd` type at 30px below 640px and 40px on wider screens. Always uppercase. Never below 20px, never a sentence.
 - **Unbounded** (`display`): wide and heavy, the VHS-sleeve voice. Use it for `display-xl`, `display-lg`, `title` and `wordmark` only, never for paragraphs or buttons.
 - **Archivo** (`sans`): everything you read. `body` 16/24 is the default; `body-lg` for the synopsis; `body-sm` for metadata; `label` for uppercase kickers.
 - **IBM Plex Mono** (`mono`): numbers. Scores (`score`, `score-lg`), years, runtimes, counts (`meta`), always tabular.
