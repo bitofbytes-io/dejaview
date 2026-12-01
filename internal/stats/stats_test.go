@@ -149,9 +149,10 @@ func TestTasteMatchBuildsLowerTriangle(t *testing.T) {
 	caleb := testPerson("Caleb", "C")
 	daniel := testPerson("Daniel", "D")
 	stats := []model.TrophyStats{{Person: aiden}, {Person: caleb}, {Person: daniel}}
-	// Pairs may come in either order; Aiden and Daniel share no movies.
+	// Pairs may come in either order (Aiden/Caleb is stored column-first,
+	// Daniel/Caleb row-first); Aiden and Daniel share no movies.
 	pairs := []model.TastePair{
-		{PersonA: caleb.ID, PersonB: aiden.ID, SharedMovies: 2, AvgGap: 1.5},
+		{PersonA: aiden.ID, PersonB: caleb.ID, SharedMovies: 2, AvgGap: 1.5},
 		{PersonA: daniel.ID, PersonB: caleb.ID, SharedMovies: 6, AvgGap: 0.5},
 	}
 	divisive := &model.DivisiveMovie{Title: "Cube", LowScore: 2, HighScore: 9}
