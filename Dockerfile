@@ -27,8 +27,6 @@ COPY --from=builder /out/dejaview ./dejaview
 # The deploy hook runs /app/dejaview-migrate as a one-off job before each rollout.
 COPY --from=builder /out/dejaview-migrate ./dejaview-migrate
 COPY --from=builder /src/static ./static
-COPY migrations ./migrations
-COPY --chmod=0555 docker/healthcheck.sh ./healthcheck.sh
 
 RUN addgroup -S dejaview \
     && adduser -S -G dejaview dejaview \
@@ -46,7 +44,7 @@ USER dejaview
 
 EXPOSE 4600
 # Probes /health, not /ready (which pings the database and would mark the container
-# unhealthy on a database outage, so Swarm could replace it needlessly). The script resolves the port like config.Load; see its header.
+# unhealthy on a database outage, so Swarm could replace it needlessly). -Y off ignores proxy env; the probe targets loopback.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["/app/healthcheck.sh"]
+  CMD wget -q -Y off -O /dev/null "http://127.0.0.1:${PORT:-4600}/health" || exit 1
 CMD ["./dejaview"]
