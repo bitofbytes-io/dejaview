@@ -1,9 +1,10 @@
 package pages
 
 import (
+	"strconv"
+
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/tmdb"
-	"github.com/drywaters/dejaview/internal/ui"
 	"github.com/drywaters/dejaview/internal/ui/components"
 	"github.com/drywaters/dejaview/internal/ui/layout"
 )
@@ -46,7 +47,7 @@ templ MovieDetailPage(entry *model.Entry, persons []*model.Person, isAuthenticat
 						<h1 class="detail-title">{ entry.Movie.Title }</h1>
 						<div class="detail-meta">
 							if entry.Movie.ReleaseYear != nil {
-								<span>{ ui.IntToStr(*entry.Movie.ReleaseYear) }</span>
+								<span>{ strconv.Itoa(*entry.Movie.ReleaseYear) }</span>
 							}
 							if entry.Movie.RuntimeMinutes != nil {
 								<span aria-hidden="true">·</span>
@@ -111,7 +112,7 @@ templ MovieDetailPage(entry *model.Entry, persons []*model.Person, isAuthenticat
 templ movieGroupCard(entry *model.Entry, persons []*model.Person, isAuthenticated bool) {
 	<div class="detail-row">
 		<span class="text-kicker">Group</span>
-		<span class="osd osd-rose">{ ui.IntToStr(entry.GroupNumber) }</span>
+		<span class="osd osd-rose">{ strconv.Itoa(entry.GroupNumber) }</span>
 	</div>
 
 	<!-- Visitors see who picked it under the title; only logged-in people can edit. -->

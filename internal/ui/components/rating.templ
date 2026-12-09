@@ -1,6 +1,8 @@
 package components
 
 import (
+	"strconv"
+
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/ui"
 	"github.com/google/uuid"
@@ -51,9 +53,9 @@ templ PersonRatingRowSimple(entry *model.Entry, person *model.Person, editable b
 			<span class="truncate">{ person.Name }</span>
 		</span>
 		if editable {
-			@RatingInputSimple(entry.ID, person, ui.GetRatingScore(entry, person.ID))
+			@RatingInputSimple(entry.ID, person, entry.ScoreBy(person.ID))
 		} else {
-			@RatingScore(ui.GetRatingScore(entry, person.ID))
+			@RatingScore(entry.ScoreBy(person.ID))
 		}
 	</div>
 }
@@ -79,7 +81,7 @@ templ AverageRating(avg *float64, ratingCount int, personCount int) {
 			<span class={ "rating-badge rating-badge-lg", model.ScoreColorClass(*avg) }>
 				{ ui.FormatFloat(*avg) }
 			</span>
-			<span class="ratings-count">{ ui.IntToStr(ratingCount) } of { ui.IntToStr(personCount) } rated</span>
+			<span class="ratings-count">{ strconv.Itoa(ratingCount) } of { strconv.Itoa(personCount) } rated</span>
 		} else {
 			<span class="rating-badge rating-badge-lg rating-empty">—</span>
 			<span class="ratings-count">No ratings yet</span>

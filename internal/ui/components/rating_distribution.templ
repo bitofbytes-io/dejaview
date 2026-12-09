@@ -2,9 +2,9 @@ package components
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/ui"
 )
 
 // distributionBarSteps is how many height steps a histogram bar scales to;
@@ -32,11 +32,11 @@ templ RatingDistributions(distributions []model.RatingDistribution) {
 								<span class="sr-only">{ distributionBucketTitle(score, count) }</span>
 								<span class="distribution-count" aria-hidden="true">
 									if count > 0 {
-										{ ui.IntToStr(count) }
+										{ strconv.Itoa(count) }
 									}
 								</span>
 								<span class={ "distribution-bar", distributionBarClass(count, dist.MostInBucket()) } aria-hidden="true"></span>
-								<span class="distribution-tick" aria-hidden="true">{ ui.IntToStr(score) }</span>
+								<span class="distribution-tick" aria-hidden="true">{ strconv.Itoa(score) }</span>
 							</li>
 						}
 					</ol>

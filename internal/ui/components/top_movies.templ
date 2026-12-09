@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/ui"
 )
 
 // TopMovieList renders the family's five highest-rated movies.
@@ -24,9 +23,9 @@ templ TopMovieList(movies []model.RankedMovie) {
 						<h3 title={ ranked.Entry.Movie.Title }>{ ranked.Entry.Movie.Title }</h3>
 						<div class="top-movie-meta">
 							if ranked.Entry.Movie.ReleaseYear != nil {
-								<span>{ ui.IntToStr(*ranked.Entry.Movie.ReleaseYear) }</span>
+								<span>{ strconv.Itoa(*ranked.Entry.Movie.ReleaseYear) }</span>
 							}
-							<span>Group { ui.IntToStr(ranked.Entry.GroupNumber) }</span>
+							<span>Group { strconv.Itoa(ranked.Entry.GroupNumber) }</span>
 						</div>
 						if ranked.Entry.PickedByPerson != nil {
 							<div class="top-movie-picker">

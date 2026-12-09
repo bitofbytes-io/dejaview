@@ -1,6 +1,8 @@
 package components
 
 import (
+	"strconv"
+
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/ui"
 )
@@ -18,7 +20,7 @@ templ Poster(movie *model.Movie, size string) {
 		<div class={ "poster-placeholder", size } role="img" aria-label={ movie.Title }>
 			<span class="ph-title">{ movie.Title }</span>
 			if movie.ReleaseYear != nil {
-				<span class="ph-year">{ ui.IntToStr(*movie.ReleaseYear) }</span>
+				<span class="ph-year">{ strconv.Itoa(*movie.ReleaseYear) }</span>
 			}
 		</div>
 	}

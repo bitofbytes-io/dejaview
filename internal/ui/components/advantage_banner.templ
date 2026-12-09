@@ -1,8 +1,9 @@
 package components
 
 import (
+	"strconv"
+
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/ui"
 )
 
 // AdvantageBanner shows who has the next movie-night bonus.
@@ -12,7 +13,7 @@ templ AdvantageBanner(holder *model.Person, fromGroup int) {
 			<div class="advantage-badge" aria-hidden="true">{ holder.Initial }</div>
 			<div class="min-w-0">
 				<p class="advantage-title">{ holder.Name } has the 3-pick bonus</p>
-				<p class="advantage-sub">Group { ui.IntToStr(fromGroup) } unlocked 3 entries in the next draw.</p>
+				<p class="advantage-sub">Group { strconv.Itoa(fromGroup) } unlocked 3 entries in the next draw.</p>
 			</div>
 			<span class="advantage-tickets" aria-hidden="true">3 × tickets</span>
 		</div>

@@ -2,8 +2,8 @@ package components
 
 import (
 	"fmt"
+	"strconv"
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/ui"
 )
 
 // GenreSpotlight renders the Genre Loyalist trophy, the family's highest-rated
@@ -41,7 +41,7 @@ templ PickerGenresCard(pickerGenres []model.PickerGenre) {
 			for _, pick := range pickerGenres {
 				<span class={ "trophy-winner", pick.Person.ColorClass() }>
 					<span class="trophy-winner-badge" aria-hidden="true">{ pick.Person.Initial }</span>
-					<span class="trophy-winner-label">{ pick.Person.Name }: { pick.Genre } ({ ui.IntToStr(pick.Picks) })</span>
+					<span class="trophy-winner-label">{ pick.Person.Name }: { pick.Genre } ({ strconv.Itoa(pick.Picks) })</span>
 				</span>
 			}
 		} else {
