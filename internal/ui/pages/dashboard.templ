@@ -7,7 +7,6 @@ import (
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/ui/components"
 	"github.com/drywaters/dejaview/internal/ui/layout"
-	"github.com/drywaters/dejaview/internal/ui"
 )
 
 // GroupData holds the data for a movie group
@@ -101,11 +100,11 @@ templ DashboardContent(groups []GroupData, persons []*model.Person, currentGroup
 							<option value="1" selected>Group 1 (new)</option>
 						} else {
 							for _, group := range groups {
-								<option value={ ui.IntToStr(group.Number) } selected?={ group.Number == currentGroup }>
-									Group { ui.IntToStr(group.Number) } ({ ui.IntToStr(len(group.Entries)) })
+								<option value={ strconv.Itoa(group.Number) } selected?={ group.Number == currentGroup }>
+									Group { strconv.Itoa(group.Number) } ({ strconv.Itoa(len(group.Entries)) })
 								</option>
 							}
-							<option value={ ui.IntToStr(currentGroup + 1) }>+ New group</option>
+							<option value={ strconv.Itoa(currentGroup + 1) }>+ New group</option>
 						}
 					</select>
 				</div>
@@ -161,7 +160,7 @@ templ ratingNudge(persons []*model.Person, filter RatingFilter) {
 					>
 						<span class="nudge-initial" aria-hidden="true">{ w.Person.Initial }</span>
 						<span class="sr-only">{ w.Person.Name }:</span>
-						<span class="nudge-count">{ ui.IntToStr(w.Count) }</span>
+						<span class="nudge-count">{ strconv.Itoa(w.Count) }</span>
 					</a>
 				}
 			}
@@ -183,20 +182,20 @@ templ ratingNudge(persons []*model.Person, filter RatingFilter) {
 // entries are the ones shown, which the rating filter may limit. A filtered
 // group is partial, so it is never sortable: a reorder must list every entry.
 templ GroupSection(groupNum int, count int, capacity int, entries []*model.Entry, persons []*model.Person, sortable bool, isCurrent bool) {
-	<section class={ "group-section", templ.KV("is-current", isCurrent) } id={ "group-" + ui.IntToStr(groupNum) }>
+	<section class={ "group-section", templ.KV("is-current", isCurrent) } id={ "group-" + strconv.Itoa(groupNum) }>
 		<div class="group-head">
 			<h2 class="group-title">
-				<span>Group { ui.IntToStr(groupNum) }</span>
+				<span>Group { strconv.Itoa(groupNum) }</span>
 			</h2>
 			<span class="group-count">
-				{ ui.IntToStr(count) } out of { ui.IntToStr(capacity) }
+				{ strconv.Itoa(count) } out of { strconv.Itoa(capacity) }
 			</span>
 		</div>
 
 		if len(entries) == 0 {
 			<p class="text-ink-muted">No movies in this group yet.</p>
 		} else {
-			<div class={ "poster-grid", templ.KV("sortable-grid", sortable) } data-group={ ui.IntToStr(groupNum) }>
+			<div class={ "poster-grid", templ.KV("sortable-grid", sortable) } data-group={ strconv.Itoa(groupNum) }>
 				for _, entry := range entries {
 					if sortable {
 						@components.DraggablePosterCard(entry, persons, true, true)

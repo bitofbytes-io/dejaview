@@ -1,8 +1,9 @@
 package pages
 
 import (
+	"strconv"
+
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/ui"
 	"github.com/drywaters/dejaview/internal/ui/layout"
 )
 
@@ -22,7 +23,7 @@ templ PeoplePage(people []*model.Person, form PeopleFormData, errorMessage strin
 			<p class="muted-note page-intro">
 				Everyone who picks and rates movies. A movie counts in the Trophy Room once all but one person has rated it, and always needs at least one rating.
 				if len(people) > 0 {
-					{ " Right now that's " + ui.IntToStr(model.TrophyRatingThreshold(len(people))) + " of " + ui.IntToStr(len(people)) + " people." }
+					{ " Right now that's " + strconv.Itoa(model.TrophyRatingThreshold(len(people))) + " of " + strconv.Itoa(len(people)) + " people." }
 				}
 			</p>
 

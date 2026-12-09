@@ -3,10 +3,10 @@ package components
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/ui"
 )
 
 // MonthlyPicks renders the picks over time chart: a row per month, oldest
@@ -19,7 +19,7 @@ templ MonthlyPicks(months []model.MonthlyPicks) {
 			for _, total := range monthlyPickerTotals(months) {
 				<li class={ "picks-legend-item", pickerColorClass(total.Person) }>
 					<span class="picks-unit" aria-hidden="true">{ pickerInitial(total.Person) }</span>
-					<span>{ pickerName(total.Person) } <b>{ ui.IntToStr(total.Count) }</b></span>
+					<span>{ pickerName(total.Person) } <b>{ strconv.Itoa(total.Count) }</b></span>
 				</li>
 			}
 		</ul>
@@ -34,7 +34,7 @@ templ MonthlyPicks(months []model.MonthlyPicks) {
 							}
 						}
 					</span>
-					<span class="picks-total" aria-hidden="true">{ ui.IntToStr(month.Total) }</span>
+					<span class="picks-total" aria-hidden="true">{ strconv.Itoa(month.Total) }</span>
 				</li>
 			}
 		</ol>

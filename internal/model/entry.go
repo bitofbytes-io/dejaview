@@ -83,10 +83,16 @@ func (e *Entry) MissingRaters(persons []*Person) []*Person {
 
 // RatedBy reports whether the person has rated this entry.
 func (e *Entry) RatedBy(personID uuid.UUID) bool {
+	return e.ScoreBy(personID) != nil
+}
+
+// ScoreBy returns the person's score for this entry, or nil if they have not
+// rated it.
+func (e *Entry) ScoreBy(personID uuid.UUID) *float64 {
 	for _, r := range e.Ratings {
 		if r.PersonID == personID {
-			return true
+			return &r.Score
 		}
 	}
-	return false
+	return nil
 }

@@ -20,6 +20,12 @@ func TestMissingRaters(t *testing.T) {
 	if !entry.RatedBy(ben.ID) || entry.RatedBy(ana.ID) {
 		t.Fatal("RatedBy does not match the ratings")
 	}
+	if got := entry.ScoreBy(ben.ID); got == nil || *got != 7 {
+		t.Fatalf("ScoreBy(ben) = %v, want 7", got)
+	}
+	if got := entry.ScoreBy(ana.ID); got != nil {
+		t.Fatalf("ScoreBy(ana) = %v, want nil", got)
+	}
 
 	entry.Ratings = append(entry.Ratings, &Rating{PersonID: ana.ID}, &Rating{PersonID: cy.ID})
 	if missing := entry.MissingRaters(persons); len(missing) != 0 {

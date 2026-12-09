@@ -2,9 +2,9 @@ package components
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/ui"
 )
 
 // DecadeBreakdown renders a bar per decade, scaled by how many movies came out
@@ -16,7 +16,7 @@ templ DecadeBreakdown(decades model.DecadeBreakdown) {
 			for _, decade := range decades.Decades {
 				<li class="decade-row">
 					<span class="decade-label">{ decadeLabel(decade.Decade) }</span>
-					<progress class="decade-bar" max={ ui.IntToStr(decades.MostMovies()) } value={ ui.IntToStr(decade.Movies) } aria-label={ decadeBarLabel(decade) }>
+					<progress class="decade-bar" max={ strconv.Itoa(decades.MostMovies()) } value={ strconv.Itoa(decade.Movies) } aria-label={ decadeBarLabel(decade) }>
 						{ decadeMovies(decade.Movies) }
 					</progress>
 					<span class="decade-count">{ decadeMovies(decade.Movies) }</span>

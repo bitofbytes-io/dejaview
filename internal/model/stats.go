@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,6 +12,22 @@ import (
 // people that is three. The stats queries apply the same rule in SQL.
 func TrophyRatingThreshold(people int) int {
 	return max(people-1, 1)
+}
+
+// FormatRuntime formats a duration in minutes for compact UI displays.
+func FormatRuntime(minutes int) string {
+	if minutes <= 0 {
+		return "0m"
+	}
+	hours := minutes / 60
+	mins := minutes % 60
+	if hours > 0 && mins > 0 {
+		return fmt.Sprintf("%dh %dm", hours, mins)
+	}
+	if hours > 0 {
+		return fmt.Sprintf("%dh", hours)
+	}
+	return fmt.Sprintf("%dm", mins)
 }
 
 // Trophy represents one friendly family movie-night award.

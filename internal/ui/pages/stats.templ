@@ -1,8 +1,9 @@
 package pages
 
 import (
+	"strconv"
+
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/ui"
 	"github.com/drywaters/dejaview/internal/ui/components"
 	"github.com/drywaters/dejaview/internal/ui/layout"
 )
@@ -32,15 +33,15 @@ templ StatsPage(data *model.StatsData, isAuthenticated bool) {
 			} else {
 				<section class="family-totals" aria-label="Family movie night totals">
 					<div class="family-total">
-						<strong>{ ui.IntToStr(data.TotalMoviesWatched) }</strong>
+						<strong>{ strconv.Itoa(data.TotalMoviesWatched) }</strong>
 						<span class="family-total-label">Movies Watched</span>
 					</div>
 					<div class="family-total">
-						<strong>{ ui.FormatRuntime(data.TotalWatchTimeMinutes) }</strong>
+						<strong>{ model.FormatRuntime(data.TotalWatchTimeMinutes) }</strong>
 						<span class="family-total-label">Movie Time Together</span>
 					</div>
 					<div class="family-total">
-						<strong>{ ui.IntToStr(data.FullyRatedMovies) }</strong>
+						<strong>{ strconv.Itoa(data.FullyRatedMovies) }</strong>
 						<span class="family-total-label">Family-Rated Movies</span>
 					</div>
 				</section>

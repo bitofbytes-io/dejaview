@@ -8,7 +8,6 @@ import (
 	"sort"
 
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/ui"
 	"github.com/google/uuid"
 )
 
@@ -116,7 +115,7 @@ func runtimeValue(winners []*model.Person, minutes int) string {
 	if len(winners) == 0 {
 		return "Waiting for movie picks"
 	}
-	return fmt.Sprintf("%s of picks", ui.FormatRuntime(minutes))
+	return fmt.Sprintf("%s of picks", model.FormatRuntime(minutes))
 }
 
 // GenreSpotlight turns per-picker genre tallies into each person's
