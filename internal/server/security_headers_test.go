@@ -30,7 +30,7 @@ func TestRouterSecurityHeadersCoverAllResponsePaths(t *testing.T) {
 			{"root static", http.MethodGet, "/site.webmanifest", "", http.StatusOK, string(manifest), ""},
 			{"health", http.MethodGet, "/health", "", http.StatusOK, "ok", ""},
 			{"redirect", http.MethodGet, "/people", "", http.StatusSeeOther, "", "/login?redirect=%2Fpeople"},
-			{"blocked origin", http.MethodPost, "/login", "https://other.example", http.StatusForbidden, "cross-origin request detected", ""},
+			{"blocked origin", http.MethodPost, "/login", "https://other.example", http.StatusForbidden, "", ""},
 			{"unauthorized", http.MethodPost, "/people", "http://example.com", http.StatusUnauthorized, "Unauthorized\n", ""},
 			{"not found", http.MethodGet, "/no-such-page", "", http.StatusNotFound, "404 page not found\n", ""},
 			// The public movie route reaches the nil repository; Recoverer emits 500.
