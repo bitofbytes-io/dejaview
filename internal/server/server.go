@@ -75,7 +75,7 @@ func (s *Server) Router() http.Handler {
 	r.Use(s.metrics.Middleware)
 	r.Use(middleware.Logger)
 	r.Use(chimw.Recoverer)
-	r.Use(middleware.SameOrigin)
+	r.Use(http.NewCrossOriginProtection().Handler)
 
 	// Static files
 	const staticCacheControl = "public, max-age=86400"
