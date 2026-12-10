@@ -1,6 +1,6 @@
 module github.com/drywaters/dejaview
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/a-h/templ v0.3.1118
