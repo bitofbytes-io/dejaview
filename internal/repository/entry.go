@@ -80,7 +80,7 @@ func scanEntry(row pgx.Row) (*model.Entry, error) {
 }
 
 // Create adds a movie to the end of a group. The group must be an existing
-// group or the next new one (1 through the highest group + 1); otherwise
+// group or the next new one (the highest group + 1, or 1 if empty); otherwise
 // Create returns ErrInvalidGroup. It returns ErrEntryExistsInGroup when the
 // movie is already in the group. An uncertain commit returns an error wrapping
 // ErrCommitOutcomeUnknown and the original cause.
@@ -110,7 +110,7 @@ func (r *EntryRepository) Create(ctx context.Context, input model.CreateEntryInp
 		return nil, fmt.Errorf("create entry lock group: %w", err)
 	}
 
-	if err := checkGroup(ctx, tx, input.GroupNumber); err != nil {
+	if err := checkGroup(ctx, tx, input.GroupNumber, nil); err != nil {
 		return nil, err
 	}
 

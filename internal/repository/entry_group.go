@@ -14,17 +14,22 @@ import (
 // the next new one. Create checks again under the global group lock; this lets a
 // caller reject a stale group before writing anything else.
 func (r *EntryRepository) CheckGroup(ctx context.Context, group int) error {
-	return checkGroup(ctx, r.pool, group)
+	return checkGroup(ctx, r.pool, group, nil)
 }
 
 func checkGroup(ctx context.Context, db interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}, group int) error {
+}, group int, excludeID *uuid.UUID) error {
 	var maxGroup int
-	if err := db.QueryRow(ctx, "SELECT COALESCE(MAX(group_number), 0) FROM entries").Scan(&maxGroup); err != nil {
+	var exists bool
+	if err := db.QueryRow(ctx, `
+		SELECT COALESCE(MAX(group_number), 0),
+		       EXISTS (SELECT 1 FROM entries WHERE group_number = $1::bigint)
+		FROM entries WHERE id IS DISTINCT FROM $2`, group, excludeID,
+	).Scan(&maxGroup, &exists); err != nil {
 		return fmt.Errorf("read groups: %w", err)
 	}
-	if group < 1 || group > maxGroup+1 {
+	if group < 1 || (!exists && group != maxGroup+1) {
 		return ErrInvalidGroup
 	}
 	return nil
@@ -117,17 +122,14 @@ func moveEntryToGroup(ctx context.Context, tx pgx.Tx, id uuid.UUID, targetGroup 
 		return nil
 	}
 
-	// Like Create, the target must be an existing group or the next new one.
-	// The moved entry does not count, so moving the only entry of the last
-	// group cannot skip a group number.
-	var maxGroup int
-	if err := tx.QueryRow(ctx,
-		"SELECT COALESCE(MAX(group_number), 0) FROM entries WHERE id <> $1", id,
-	).Scan(&maxGroup); err != nil {
-		return fmt.Errorf("move entry read groups: %w", err)
+	// Exclude the mover when advancing so a lone last entry cannot skip ahead.
+	// Moving back must not turn a legacy gap into the next new group.
+	var excludeID *uuid.UUID
+	if targetGroup > sourceGroup {
+		excludeID = &id
 	}
-	if targetGroup < 1 || targetGroup > maxGroup+1 {
-		return ErrInvalidGroup
+	if err := checkGroup(ctx, tx, targetGroup, excludeID); err != nil {
+		return err
 	}
 
 	var exists bool
