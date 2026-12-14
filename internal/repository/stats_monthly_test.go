@@ -51,23 +51,7 @@ func TestMonthlyPicksPostgres(t *testing.T) {
 		}
 	}
 
-	people := map[string]uuid.UUID{}
-	rows, err := pool.Query(ctx, `SELECT initial, id FROM persons`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var initial string
-		var id uuid.UUID
-		if err := rows.Scan(&initial, &id); err != nil {
-			t.Fatal(err)
-		}
-		people[initial] = id
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	people := testPeople(t, ctx, pool)
 	var doomed uuid.UUID
 	if err := pool.QueryRow(ctx, `INSERT INTO persons(initial, name) VALUES ('Z', 'Zed') RETURNING id`).Scan(&doomed); err != nil {
 		t.Fatal(err)
@@ -78,14 +62,8 @@ func TestMonthlyPicksPostgres(t *testing.T) {
 	add := func(addedAt time.Time, picker *uuid.UUID) {
 		t.Helper()
 		n++
-		var movieID uuid.UUID
-		if err := pool.QueryRow(ctx, `INSERT INTO movies(title) VALUES ($1) RETURNING id`, fmt.Sprintf("Movie %d", n)).Scan(&movieID); err != nil {
-			t.Fatal(err)
-		}
-		entry, err := entries.Create(ctx, model.CreateEntryInput{MovieID: movieID, GroupNumber: 1, PickedByPersonID: picker})
-		if err != nil {
-			t.Fatal(err)
-		}
+		movieID := insertTestMovie(t, ctx, pool, fmt.Sprintf("Movie %d", n))
+		entry := createTestEntryWithPicker(t, ctx, entries, movieID, 1, picker)
 		if _, err := pool.Exec(ctx, `UPDATE entries SET added_at = $1 WHERE id = $2`, addedAt, entry.ID); err != nil {
 			t.Fatal(err)
 		}

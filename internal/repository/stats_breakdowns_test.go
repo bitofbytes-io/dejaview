@@ -20,24 +20,10 @@ func TestGenrePickStatsPostgres(t *testing.T) {
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 
-	people := map[string]uuid.UUID{}
-	rows, err := pool.Query(ctx, `SELECT initial, id FROM persons`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var initial string
-		var id uuid.UUID
-		if err := rows.Scan(&initial, &id); err != nil {
-			t.Fatal(err)
-		}
-		people[initial] = id
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	people := testPeople(t, ctx, pool)
+	rate := testRater(t, ctx, pool, people)
 
-	addEntry := func(title, metadata, picker string) uuid.UUID {
+	addEntry := func(title, metadata string, picker *uuid.UUID) uuid.UUID {
 		t.Helper()
 		var meta any
 		if metadata != "" {
@@ -47,39 +33,23 @@ func TestGenrePickStatsPostgres(t *testing.T) {
 		if err := pool.QueryRow(ctx, `INSERT INTO movies(title, metadata_json) VALUES ($1, $2::jsonb) RETURNING id`, title, meta).Scan(&movieID); err != nil {
 			t.Fatal(err)
 		}
-		input := model.CreateEntryInput{MovieID: movieID, GroupNumber: 1}
-		if picker != "" {
-			id := people[picker]
-			input.PickedByPersonID = &id
-		}
-		entry, err := entries.Create(ctx, input)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return entry.ID
-	}
-	rate := func(entryID uuid.UUID, scores map[string]float64) {
-		t.Helper()
-		for initial, score := range scores {
-			if _, err := pool.Exec(ctx, `INSERT INTO ratings(person_id, entry_id, score) VALUES ($1, $2, $3)`, people[initial], entryID, score); err != nil {
-				t.Fatal(err)
-			}
-		}
+		return createTestEntryWithPicker(t, ctx, entries, movieID, 1, picker).ID
 	}
 
-	alien := addEntry("Alien", `{"genres":[{"id":27,"name":"Horror"},{"id":878,"name":"Science Fiction"}]}`, "D")
+	d, j, c := people["D"], people["J"], people["C"]
+	alien := addEntry("Alien", `{"genres":[{"id":27,"name":"Horror"},{"id":878,"name":"Science Fiction"}]}`, &d)
 	rate(alien, map[string]float64{"D": 8, "J": 6, "C": 7, "A": 9}) // avg 7.5
-	addEntry("Brazil", `{"genres":[{"id":878,"name":"Science Fiction"},{"id":878,"name":"Science Fiction"}]}`, "D")
-	cube := addEntry("Cube", `{"genres":[{"id":27,"name":"Horror"}]}`, "J")
+	addEntry("Brazil", `{"genres":[{"id":878,"name":"Science Fiction"},{"id":878,"name":"Science Fiction"}]}`, &d)
+	cube := addEntry("Cube", `{"genres":[{"id":27,"name":"Horror"}]}`, &j)
 	rate(cube, map[string]float64{"D": 5, "J": 5, "C": 5, "A": 5}) // avg 5
-	partial := addEntry("Dune", `{"genres":[{"id":878,"name":"Science Fiction"}]}`, "J")
+	partial := addEntry("Dune", `{"genres":[{"id":878,"name":"Science Fiction"}]}`, &j)
 	rate(partial, map[string]float64{"D": 10}) // 1 of 4: does not count
-	addEntry("Eraserhead", `{"genres":[{"id":1,"name":"Drama"}]}`, "")
-	addEntry("Fargo", "", "D")                          // no metadata
-	addEntry("Gattaca", `{"title":"Gattaca"}`, "D")     // no genres key
-	addEntry("Heat", `{"genres":null}`, "D")            // null genres
-	addEntry("Inception", `{"genres":"Thriller"}`, "D") // genres is not an array
-	addEntry("Jaws", `{"genres":["Thriller",{"id":2},{"name":"  "},{"name":99},{"name":null},{"name":" Thriller "}]}`, "C")
+	addEntry("Eraserhead", `{"genres":[{"id":1,"name":"Drama"}]}`, nil)
+	addEntry("Fargo", "", &d)                          // no metadata
+	addEntry("Gattaca", `{"title":"Gattaca"}`, &d)     // no genres key
+	addEntry("Heat", `{"genres":null}`, &d)            // null genres
+	addEntry("Inception", `{"genres":"Thriller"}`, &d) // genres is not an array
+	addEntry("Jaws", `{"genres":["Thriller",{"id":2},{"name":"  "},{"name":99},{"name":null},{"name":" Thriller "}]}`, &c)
 
 	got, err := stats.GetGenrePickStats(ctx)
 	if err != nil {
@@ -130,22 +100,8 @@ func TestDecadeStatsPostgres(t *testing.T) {
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 
-	people := map[string]uuid.UUID{}
-	rows, err := pool.Query(ctx, `SELECT initial, id FROM persons`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var initial string
-		var id uuid.UUID
-		if err := rows.Scan(&initial, &id); err != nil {
-			t.Fatal(err)
-		}
-		people[initial] = id
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	people := testPeople(t, ctx, pool)
+	rate := testRater(t, ctx, pool, people)
 
 	addEntry := func(title string, year *int) uuid.UUID {
 		t.Helper()
@@ -153,19 +109,7 @@ func TestDecadeStatsPostgres(t *testing.T) {
 		if err := pool.QueryRow(ctx, `INSERT INTO movies(title, release_year) VALUES ($1, $2) RETURNING id`, title, year).Scan(&movieID); err != nil {
 			t.Fatal(err)
 		}
-		entry, err := entries.Create(ctx, model.CreateEntryInput{MovieID: movieID, GroupNumber: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return entry.ID
-	}
-	rate := func(entryID uuid.UUID, scores map[string]float64) {
-		t.Helper()
-		for initial, score := range scores {
-			if _, err := pool.Exec(ctx, `INSERT INTO ratings(person_id, entry_id, score) VALUES ($1, $2, $3)`, people[initial], entryID, score); err != nil {
-				t.Fatal(err)
-			}
-		}
+		return createTestEntry(t, ctx, entries, movieID, 1).ID
 	}
 	year := func(y int) *int { return &y }
 

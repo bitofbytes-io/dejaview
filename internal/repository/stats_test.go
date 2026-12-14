@@ -6,9 +6,39 @@ import (
 	"testing"
 	"time"
 
-	"github.com/drywaters/dejaview/internal/model"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func testPeople(t *testing.T, ctx context.Context, pool *pgxpool.Pool) map[string]uuid.UUID {
+	t.Helper()
+	rows, err := pool.Query(ctx, `SELECT initial, id FROM persons`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	people := map[string]uuid.UUID{}
+	var initial string
+	var id uuid.UUID
+	if _, err := pgx.ForEachRow(rows, []any{&initial, &id}, func() error {
+		people[initial] = id
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return people
+}
+
+func testRater(t *testing.T, ctx context.Context, pool *pgxpool.Pool, people map[string]uuid.UUID) func(uuid.UUID, map[string]float64) {
+	return func(entryID uuid.UUID, scores map[string]float64) {
+		t.Helper()
+		for initial, score := range scores {
+			if _, err := pool.Exec(ctx, `INSERT INTO ratings(person_id, entry_id, score) VALUES ($1, $2, $3)`, people[initial], entryID, score); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
 
 // TestStatsRepositoryPostgres covers the family-rated filtering shared by the
 // Trophy Room queries: only entries rated by all but one family member count
@@ -20,58 +50,28 @@ func TestStatsRepositoryPostgres(t *testing.T) {
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 
-	people := map[string]uuid.UUID{}
-	rows, err := pool.Query(ctx, `SELECT initial, id FROM persons`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var initial string
-		var id uuid.UUID
-		if err := rows.Scan(&initial, &id); err != nil {
-			t.Fatal(err)
-		}
-		people[initial] = id
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	people := testPeople(t, ctx, pool)
+	rate := testRater(t, ctx, pool, people)
 
-	addEntry := func(title string, runtime *int, group int, picker string) uuid.UUID {
+	addEntry := func(title string, runtime *int, group int, picker *uuid.UUID) uuid.UUID {
 		t.Helper()
 		var movieID uuid.UUID
 		if err := pool.QueryRow(ctx, `INSERT INTO movies(title, runtime_minutes) VALUES ($1, $2) RETURNING id`, title, runtime).Scan(&movieID); err != nil {
 			t.Fatal(err)
 		}
-		input := model.CreateEntryInput{MovieID: movieID, GroupNumber: group}
-		if picker != "" {
-			id := people[picker]
-			input.PickedByPersonID = &id
-		}
-		entry, err := entries.Create(ctx, input)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return entry.ID
-	}
-	rate := func(entryID uuid.UUID, scores map[string]float64) {
-		t.Helper()
-		for initial, score := range scores {
-			if _, err := pool.Exec(ctx, `INSERT INTO ratings(person_id, entry_id, score) VALUES ($1, $2, $3)`, people[initial], entryID, score); err != nil {
-				t.Fatal(err)
-			}
-		}
+		return createTestEntryWithPicker(t, ctx, entries, movieID, group, picker).ID
 	}
 	minutes := func(m int) *int { return &m }
 
-	alien := addEntry("Alien", minutes(100), 1, "D")
+	d, j := people["D"], people["J"]
+	alien := addEntry("Alien", minutes(100), 1, &d)
 	rate(alien, map[string]float64{"D": 8, "J": 6, "C": 7, "A": 9}) // avg 7.5
-	brazil := addEntry("Brazil", minutes(120), 1, "J")
+	brazil := addEntry("Brazil", minutes(120), 1, &j)
 	rate(brazil, map[string]float64{"D": 4, "J": 5, "C": 6, "A": 5}) // avg 5
-	partial := addEntry("Cube", nil, 2, "D")
+	partial := addEntry("Cube", nil, 2, &d)
 	rate(partial, map[string]float64{"D": 10, "J": 10}) // 2 of 4: does not count
-	addEntry("Dune", minutes(90), 2, "")
-	eraserhead := addEntry("Eraserhead", minutes(80), 2, "D")
+	addEntry("Dune", minutes(90), 2, nil)
+	eraserhead := addEntry("Eraserhead", minutes(80), 2, &d)
 	rate(eraserhead, map[string]float64{"D": 6, "J": 8, "C": 4}) // 3 of 4 counts: avg 6
 
 	trophies, err := stats.GetTrophyStats(ctx)

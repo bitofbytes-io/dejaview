@@ -19,22 +19,8 @@ func TestTasteMatchPostgres(t *testing.T) {
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 
-	people := map[string]uuid.UUID{}
-	rows, err := pool.Query(ctx, `SELECT initial, id FROM persons`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var initial string
-		var id uuid.UUID
-		if err := rows.Scan(&initial, &id); err != nil {
-			t.Fatal(err)
-		}
-		people[initial] = id
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	people := testPeople(t, ctx, pool)
+	rate := testRater(t, ctx, pool, people)
 
 	if pairs, err := stats.GetTastePairs(ctx); err != nil || len(pairs) != 0 {
 		t.Fatalf("pairs with no ratings = %+v (err %v), want none", pairs, err)
@@ -45,19 +31,9 @@ func TestTasteMatchPostgres(t *testing.T) {
 
 	addRated := func(title string, scores map[string]float64) uuid.UUID {
 		t.Helper()
-		var movieID uuid.UUID
-		if err := pool.QueryRow(ctx, `INSERT INTO movies(title) VALUES ($1) RETURNING id`, title).Scan(&movieID); err != nil {
-			t.Fatal(err)
-		}
-		entry, err := entries.Create(ctx, model.CreateEntryInput{MovieID: movieID, GroupNumber: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for initial, score := range scores {
-			if _, err := pool.Exec(ctx, `INSERT INTO ratings(person_id, entry_id, score) VALUES ($1, $2, $3)`, people[initial], entry.ID, score); err != nil {
-				t.Fatal(err)
-			}
-		}
+		movieID := insertTestMovie(t, ctx, pool, title)
+		entry := createTestEntry(t, ctx, entries, movieID, 1)
+		rate(entry.ID, scores)
 		return entry.ID
 	}
 

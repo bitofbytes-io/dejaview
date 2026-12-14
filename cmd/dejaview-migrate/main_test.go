@@ -67,7 +67,7 @@ func TestRunUpgradesExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	identifier := pgx.Identifier{schema}.Sanitize()
-	if _, err := admin.Exec(ctx, "INSERT INTO "+identifier+".persons (initial, name) VALUES ('B', 'Bea')"); err != nil {
+	if _, err := admin.Exec(ctx, "INSERT INTO "+identifier+".persons (initial, name) VALUES ('B', 'Bea'), ('E', 'Eve')"); err != nil {
 		t.Fatal(err)
 	}
 	before := personNames(ctx, t, admin, schema)
@@ -97,8 +97,8 @@ func TestRunUpgradesExistingDatabase(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// B sorts second by initial, so it gets the second palette colour.
-	want := map[string]string{"D": "cyan", "J": "rose", "C": "amber", "A": "violet", "B": "rose"}
+	// In A B C D E J order, B and E get the second and fifth palette colours.
+	want := map[string]string{"A": "violet", "B": "rose", "C": "amber", "D": "cyan", "E": "violet", "J": "rose"}
 	if !maps.Equal(got, want) {
 		t.Fatalf("person colours = %v, want %v", got, want)
 	}
