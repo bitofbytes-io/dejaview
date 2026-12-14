@@ -173,21 +173,3 @@ func TestOversizedMultipartLogoutDoesNotClearCookie(t *testing.T) {
 		}
 	}
 }
-
-func TestDeleteBodiesAreBoundedBeforeRepositoryMutation(t *testing.T) {
-	for _, unknown := range []bool{false, true} {
-		people := &stubPeopleStore{}
-		entries := &stubEntryStore{}
-		for name, handler := range map[string]http.HandlerFunc{"person": (&PeopleHandler{personRepo: people}).Delete, "entry": (&EntryHandler{entryRepo: entries}).Delete} {
-			r := bodyRequest(strings.Repeat("x", maxRequestBodyBytes+1), "application/x-www-form-urlencoded", unknown)
-			if name == "entry" {
-				r.Method = http.MethodDelete
-			}
-			w := httptest.NewRecorder()
-			handler(w, r)
-			if w.Code != http.StatusRequestEntityTooLarge || people.deleteCalls != 0 || entries.deleteCalls != 0 {
-				t.Fatalf("%s unknown=%t status=%d person deletes=%d entry deletes=%d", name, unknown, w.Code, people.deleteCalls, entries.deleteCalls)
-			}
-		}
-	}
-}

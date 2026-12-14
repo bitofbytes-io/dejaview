@@ -15,13 +15,13 @@ import (
 	"time"
 
 	"github.com/drywaters/dejaview/internal/config"
+	"github.com/drywaters/dejaview/internal/handler"
 	"github.com/drywaters/dejaview/internal/metrics"
 	"github.com/drywaters/dejaview/internal/session"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// TestPeopleRoutesRequireLogin checks that nobody can read or change people
-// without a session.
-func TestPeopleRoutesRequireLogin(t *testing.T) {
+func TestProtectedRoutesRequireLogin(t *testing.T) {
 	router := New(&config.Config{APIToken: "api-token"}, nil, nil, nil, nil, nil, nil, nil, nil).Router()
 	id := "0b0a8f5e-2d86-4a46-8f0c-5e0d3f2f6f11"
 	for _, tc := range []struct {
@@ -32,6 +32,7 @@ func TestPeopleRoutesRequireLogin(t *testing.T) {
 		{http.MethodPost, "/people", http.StatusUnauthorized},
 		{http.MethodPost, "/people/" + id, http.StatusUnauthorized},
 		{http.MethodPost, "/people/" + id + "/delete", http.StatusUnauthorized},
+		{http.MethodPut, "/api/entries/" + id + "/ratings", http.StatusUnauthorized},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, nil)
 		req.Header.Set("Origin", "http://example.com")
@@ -111,24 +112,35 @@ func (f pingerFunc) Ping(ctx context.Context) error { return f(ctx) }
 // TestHealthRoutesSkipLogin checks that probes reach /health and /ready
 // without a session.
 func TestHealthRoutesSkipLogin(t *testing.T) {
+	closed, err := pgxpool.New(t.Context(), "host=localhost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed.Close()
+	up := pingerFunc(func(context.Context) error { return nil })
+	down := pingerFunc(func(context.Context) error { return errors.New("private database error") })
+	const degraded = `{"status":"degraded","db":"error"}` + "\n"
 	for _, tc := range []struct {
-		name    string
-		pingErr error
-		path    string
-		want    int
+		name, path        string
+		db                handler.Pinger
+		status            int
+		contentType, body string
 	}{
-		{"health", nil, "/health", http.StatusOK},
-		{"health with database down", errors.New("down"), "/health", http.StatusOK},
-		{"ready", nil, "/ready", http.StatusOK},
-		{"ready with database down", errors.New("down"), "/ready", http.StatusServiceUnavailable},
+		{"health", "/health", up, http.StatusOK, "text/plain; charset=utf-8", "ok"},
+		{"health with database down", "/health", down, http.StatusOK, "text/plain; charset=utf-8", "ok"},
+		{"ready", "/ready", up, http.StatusOK, "application/json", `{"status":"ok","db":"ok"}` + "\n"},
+		{"ready with database down", "/ready", down, http.StatusServiceUnavailable, "application/json", degraded},
+		{"ready with closed pool", "/ready", closed, http.StatusServiceUnavailable, "application/json", degraded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := pingerFunc(func(context.Context) error { return tc.pingErr })
-			router := New(&config.Config{APIToken: "api-token"}, db, nil, nil, nil, nil, nil, nil, nil).Router()
-			recorder := httptest.NewRecorder()
-			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, tc.path, nil))
-			if recorder.Code != tc.want {
-				t.Fatalf("GET %s: status %d, want %d", tc.path, recorder.Code, tc.want)
+			router := New(&config.Config{APIToken: "api-token"}, tc.db, nil, nil, nil, nil, nil, nil, nil).Router()
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if rec.Code != tc.status || rec.Body.String() != tc.body {
+				t.Errorf("got %d %q, want %d %q", rec.Code, rec.Body.String(), tc.status, tc.body)
+			}
+			if got := rec.Result().Header.Get("Content-Type"); got != tc.contentType {
+				t.Errorf("Content-Type %q, want %q", got, tc.contentType)
 			}
 		})
 	}
@@ -160,17 +172,5 @@ func TestPreviousReleaseSessionStaysValid(t *testing.T) {
 		if recorder.Code != tc.want {
 			t.Fatalf("epoch %d: status %d, want %d", tc.epoch, recorder.Code, tc.want)
 		}
-	}
-}
-
-func TestRatingsPutRequiresLogin(t *testing.T) {
-	router := New(&config.Config{APIToken: "api-token"}, nil, nil, nil, nil, nil, nil, nil, nil).Router()
-	req := httptest.NewRequest(http.MethodPut, "/api/entries/0b0a8f5e-2d86-4a46-8f0c-5e0d3f2f6f11/ratings", strings.NewReader(`{"ratings":[]}`))
-	req.Header.Set("Origin", "http://example.com")
-	req.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, req)
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("logged-out PUT ratings: status %d, want 401", recorder.Code)
 	}
 }

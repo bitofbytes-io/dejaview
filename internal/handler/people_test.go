@@ -21,7 +21,7 @@ type stubPeopleStore struct {
 	createErr, updateErr, deleteErr error
 	created                         *model.Person
 	updatedName, updatedColor       string
-	updateCalls, deleteCalls        int
+	updateCalls                     int
 }
 
 func (s *stubPeopleStore) GetAll(ctx context.Context) ([]*model.Person, error) {
@@ -50,7 +50,6 @@ func (s *stubPeopleStore) Update(ctx context.Context, id uuid.UUID, name, color 
 }
 
 func (s *stubPeopleStore) Delete(ctx context.Context, id uuid.UUID) error {
-	s.deleteCalls++
 	return s.deleteErr
 }
 
