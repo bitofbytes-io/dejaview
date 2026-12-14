@@ -54,93 +54,51 @@ templ StatsPage(data *model.StatsData, isAuthenticated bool) {
 					@components.AdvantageBanner(data.AdvantageHolder, data.AdvantageGroup)
 				</section>
 
-				<section class="trophy-room-section">
-					<div class="trophy-room-heading">
-						<h2 class="trophy-room-section-title">
-							@components.Icon("trophy", "")
-							<span>Family High Fives</span>
-						</h2>
-						<p>Three trophies. Plenty of bragging rights.</p>
-					</div>
+				@trophySection("trophy", "Family High Fives", "Three trophies. Plenty of bragging rights.") {
 					@components.TrophyGrid(data.Trophies)
-				</section>
+				}
 
-				<section class="trophy-room-section">
-					<div class="trophy-room-heading">
-						<h2 class="trophy-room-section-title">
-							@components.Icon("film-reel", "")
-							<span>Genre Spotlight</span>
-						</h2>
-						<p>What we pick and what we love.</p>
-					</div>
+				@trophySection("film-reel", "Genre Spotlight", "What we pick and what we love.") {
 					@components.GenreSpotlight(data.Genres)
-				</section>
+				}
 
-				<section class="trophy-room-section">
-					<div class="trophy-room-heading">
-						<h2 class="trophy-room-section-title">
-							@components.Icon("bar-chart", "")
-							<span>Decades We Watch</span>
-						</h2>
-						<p>Which eras we pick, and how we rate them.</p>
-					</div>
+				@trophySection("bar-chart", "Decades We Watch", "Which eras we pick, and how we rate them.") {
 					@components.DecadeBreakdown(data.Decades)
-				</section>
+				}
 
-				<section class="trophy-room-section">
-					<div class="trophy-room-heading">
-						<h2 class="trophy-room-section-title">
-							@components.Icon("bar-chart", "")
-							<span>Picks Over Time</span>
-						</h2>
-						<p>Movies added each month, by who picked them.</p>
-					</div>
+				@trophySection("bar-chart", "Picks Over Time", "Movies added each month, by who picked them.") {
 					@components.MonthlyPicks(data.MonthlyPicks)
-				</section>
+				}
 
-				<section class="trophy-room-section">
-					<div class="trophy-room-heading">
-						<h2 class="trophy-room-section-title">
-							@components.Icon("bar-chart", "")
-							<span>How Everyone Rates</span>
-						</h2>
-						<p>Harsh critic or generous fan? Every score, by person.</p>
-					</div>
+				@trophySection("bar-chart", "How Everyone Rates", "Harsh critic or generous fan? Every score, by person.") {
 					@components.RatingDistributions(data.Distributions)
-				</section>
+				}
 
-				<section class="trophy-room-section">
-					<div class="trophy-room-heading">
-						<h2 class="trophy-room-section-title">
-							@components.Icon("target", "")
-							<span>Taste Match</span>
-						</h2>
-						<p>Who agrees, and who goes their own way.</p>
-					</div>
+				@trophySection("target", "Taste Match", "Who agrees, and who goes their own way.") {
 					@components.TasteMatch(data.TasteMatch)
-				</section>
+				}
 
-				<section class="trophy-room-section">
-					<div class="trophy-room-heading">
-						<h2 class="trophy-room-section-title">
-							@components.Icon("star", "")
-							<span>Family Top Five</span>
-						</h2>
-						<p>Highest-rated by the whole crew.</p>
-					</div>
+				@trophySection("star", "Family Top Five", "Highest-rated by the whole crew.") {
 					if len(data.TopMovies) > 0 {
 						@components.TopMovieList(data.TopMovies)
 					} else {
-						<div class="top-movies-empty">
-							@components.Icon("star", "")
-							<div>
-								<h3>Our chart is warming up</h3>
-								<p>Rate a movie as a family to unlock the top five.</p>
-							</div>
-						</div>
+						@components.TrophyEmptyState("star", "Our chart is warming up", "Rate a movie as a family to unlock the top five.")
 					}
-				</section>
+				}
 			}
 		</main>
 	}
+}
+
+templ trophySection(icon, title, description string) {
+	<section class="trophy-room-section">
+		<div class="trophy-room-heading">
+			<h2 class="trophy-room-section-title">
+				@components.Icon(icon, "")
+				<span>{ title }</span>
+			</h2>
+			<p>{ description }</p>
+		</div>
+		{ children... }
+	</section>
 }

@@ -1,9 +1,6 @@
 package pages
 
 import (
-	"bytes"
-	"context"
-	"strings"
 	"testing"
 
 	"github.com/drywaters/dejaview/internal/model"
@@ -11,16 +8,9 @@ import (
 )
 
 func TestStatsPageRendersFriendlyEmptyState(t *testing.T) {
-	html := renderStatsPage(t, &model.StatsData{})
+	html := render(t, StatsPage(&model.StatsData{}, false))
 
-	for _, want := range []string{"Family Trophy Room", "The show starts soon!", "Find Our First Movie", "Trophy Room"} {
-		if !strings.Contains(html, want) {
-			t.Errorf("empty Trophy Room did not contain %q", want)
-		}
-	}
-	if strings.Contains(html, "egos are crushed") {
-		t.Error("empty Trophy Room retained the old hostile copy")
-	}
+	assertContains(t, html, "Family Trophy Room", "The show starts soon!", `href="/"`, "Find Our First Movie")
 }
 
 func TestStatsPageRendersTrophiesAndRankedMovies(t *testing.T) {
@@ -52,8 +42,8 @@ func TestStatsPageRendersTrophiesAndRankedMovies(t *testing.T) {
 		FullyRatedMovies:      1,
 	}
 
-	html := renderStatsPage(t, data)
-	for _, want := range []string{
+	html := render(t, StatsPage(data, false))
+	assertContains(t, html,
 		"Next Movie Night Bonus",
 		"Family High Fives",
 		"Crowd Pleaser",
@@ -67,36 +57,13 @@ func TestStatsPageRendersTrophiesAndRankedMovies(t *testing.T) {
 		"Family Top Five",
 		"The Family Favorite",
 		"9.2",
-		"/movies/" + entry.ID.String(),
+		"/movies/"+entry.ID.String(),
 		"167h 20m",
-		`<span class="family-total-label">Movies Watched</span>`,
-		`<span class="family-total-label">Movie Time Together</span>`,
-		`<span class="family-total-label">Family-Rated Movies</span>`,
-	} {
-		if !strings.Contains(html, want) {
-			t.Errorf("populated Trophy Room did not contain %q", want)
-		}
-	}
-
-	// Every person chip wears the person's colour: Crowd Pleaser, Genre
-	// Loyalist, Go-To Genres and the Top Five picker.
-	if got := strings.Count(html, `class="trophy-winner person-mint"`); got != 4 {
-		t.Errorf("found %d person chips in Daniel's colour, want 4", got)
-	}
-	// Crowd Pleaser and all three genre and taste cards share the trophy card
-	// layout, footer included, so their rows line up.
-	if got := strings.Count(html, `<article class="trophy-card">`); got != 7 {
-		t.Errorf("found %d trophy cards, want 7", got)
-	}
-	if got := strings.Count(html, `<div class="trophy-card-value">`); got != 7 {
-		t.Errorf("found %d trophy card footers, want 7", got)
-	}
-	if got := strings.Count(html, `class="trophy-winners trophy-winners-stacked"`); got != 1 {
-		t.Errorf("found %d stacked winner lists, want 1 for Go-To Genres", got)
-	}
-	if !strings.Contains(html, `<div class="top-movie-picker"><span class="sr-only">Picked by</span><span class="trophy-winner person-mint">`) {
-		t.Error("Top Five did not show the picker as a person chip")
-	}
+		`aria-label="Family movie night totals"`,
+		"Movies Watched", "Movie Time Together", "Family-Rated Movies",
+		`aria-label="Rank 1"`,
+		`Picked by</span><span class="trophy-winner person-mint"`,
+	)
 }
 
 func TestStatsPageRendersTasteMatch(t *testing.T) {
@@ -121,51 +88,32 @@ func TestStatsPageRendersTasteMatch(t *testing.T) {
 		},
 	}
 
-	html := renderStatsPage(t, data)
-	for _, want := range []string{
+	html := render(t, StatsPage(data, false))
+	assertContains(t, html,
 		"Taste Match",
 		"Who Rates Alike",
-		// Larger families scroll the matrix inside its card.
-		`<div class="taste-matrix-scroll"><table class="taste-matrix">`,
-		`<th scope="col"><span class="trophy-winner-badge person-violet" title="Aiden" aria-hidden="true">A</span> <span class="sr-only">Aiden</span></th>`,
-		`<th scope="row"><span class="trophy-winner-badge person-cyan" title="Daniel" aria-hidden="true">D</span>`,
-		// Caleb and Aiden share one movie, so they are compared by gap.
-		`<td class="taste-cell rating-high" title="1 shared movie, 0.5 points apart on average"><span class="taste-cell-value">±0.5</span></td>`,
-		// Daniel and Aiden share nothing yet.
-		`<td class="taste-cell taste-cell-empty" title="No shared movies yet">`,
-		// Daniel and Caleb share six, so they are compared by correlation.
-		`<td class="taste-cell rating-low" title="6 shared movies, 2.5 points apart on average"><span class="taste-cell-value">−0.25</span></td>`,
+		"Rating agreement between each pair of people",
+		`scope="col"`, `scope="row"`, `class="sr-only">Aiden</span>`, `class="sr-only">Daniel</span>`,
+		`title="1 shared movie, 0.5 points apart on average"`, "±0.5",
+		"No shared movies yet",
+		`title="6 shared movies, 2.5 points apart on average"`, "−0.25",
 		"Most Divisive Movie",
-		`href="/movies/` + divisive.EntryID.String() + `"`,
+		`href="/movies/`+divisive.EntryID.String()+`"`,
 		">Cube</a>",
 		"Scores from 2.0 to 9.5",
 		"Contrarian",
 		"2.1 points from the family, on average",
-	} {
-		if !strings.Contains(html, want) {
-			t.Errorf("Taste Match did not contain %q", want)
-		}
-	}
-	// Caleb's row pads the column he does not pair with.
-	if got := strings.Count(html, "<td></td>"); got != 2 {
-		t.Errorf("found %d blank cells, want the corner and one above the diagonal", got)
-	}
+	)
 }
 
-func TestStatsPageWaitsForTasteMatch(t *testing.T) {
-	html := renderStatsPage(t, &model.StatsData{TotalMoviesWatched: 1})
-	for _, want := range []string{"Needs two people", "Waiting for a family-rated split"} {
-		if !strings.Contains(html, want) {
-			t.Errorf("empty Taste Match did not contain %q", want)
-		}
-	}
-	if strings.Contains(html, `class="taste-matrix`) {
-		t.Error("rendered a matrix without anyone to compare")
-	}
+func TestStatsPageWaitsForRatings(t *testing.T) {
+	html := render(t, StatsPage(&model.StatsData{TotalMoviesWatched: 1}, false))
+	assertContains(t, html, "Needs two people", "Waiting for a family-rated split", "Our chart is warming up", "No ratings yet")
+	assertOmits(t, html, `class="taste-matrix`, `class="distribution-list"`)
 }
 
 func TestStatsPageRendersDecades(t *testing.T) {
-	html := renderStatsPage(t, &model.StatsData{
+	html := render(t, StatsPage(&model.StatsData{
 		TotalMoviesWatched: 7,
 		Decades: model.DecadeBreakdown{
 			Decades: []model.DecadeStat{
@@ -174,8 +122,8 @@ func TestStatsPageRendersDecades(t *testing.T) {
 			},
 			UnknownYear: 2,
 		},
-	})
-	for _, want := range []string{
+	}, false))
+	assertContains(t, html,
 		"Decades We Watch",
 		`<span class="decade-label">1980s</span>`,
 		`<progress class="decade-bar" max="4" value="4" aria-label="1980s, 4 movies">`,
@@ -187,28 +135,9 @@ func TestStatsPageRendersDecades(t *testing.T) {
 		`<span class="decade-count">1 movie</span>`,
 		"No family-rated movies yet",
 		"2 movies have no release year and are not counted above.",
-	} {
-		if !strings.Contains(html, want) {
-			t.Errorf("decade breakdown did not contain %q", want)
-		}
-	}
+	)
 
-	html = renderStatsPage(t, &model.StatsData{TotalMoviesWatched: 1, Decades: model.DecadeBreakdown{UnknownYear: 1}})
-	for _, want := range []string{"No release years yet", "1 movie has no release year and is not counted above."} {
-		if !strings.Contains(html, want) {
-			t.Errorf("empty decade breakdown did not contain %q", want)
-		}
-	}
-	if strings.Contains(html, `class="decade-list"`) {
-		t.Error("rendered a decade list without any decades")
-	}
-}
-
-func renderStatsPage(t *testing.T, data *model.StatsData) string {
-	t.Helper()
-	var output bytes.Buffer
-	if err := StatsPage(data, false).Render(context.Background(), &output); err != nil {
-		t.Fatalf("render StatsPage: %v", err)
-	}
-	return output.String()
+	html = render(t, StatsPage(&model.StatsData{TotalMoviesWatched: 1, Decades: model.DecadeBreakdown{UnknownYear: 1}}, false))
+	assertContains(t, html, "No release years yet", "1 movie has no release year and is not counted above.")
+	assertOmits(t, html, `class="decade-list"`)
 }

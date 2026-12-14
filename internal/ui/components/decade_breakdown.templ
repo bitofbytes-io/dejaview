@@ -34,13 +34,7 @@ templ DecadeBreakdown(decades model.DecadeBreakdown) {
 			}
 		</ol>
 	} else {
-		<div class="top-movies-empty">
-			@Icon("film-reel", "")
-			<div>
-				<h3>No release years yet</h3>
-				<p>Movies added from TMDB bring their release year along.</p>
-			</div>
-		</div>
+		@TrophyEmptyState("film-reel", "No release years yet", "Movies added from TMDB bring their release year along.")
 	}
 	if decades.UnknownYear > 0 {
 		<p class="decade-footnote">{ decadeUnknown(decades.UnknownYear) }</p>

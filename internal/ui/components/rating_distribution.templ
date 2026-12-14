@@ -44,13 +44,7 @@ templ RatingDistributions(distributions []model.RatingDistribution) {
 			}
 		</ul>
 	} else {
-		<div class="top-movies-empty">
-			@Icon("star", "")
-			<div>
-				<h3>No ratings yet</h3>
-				<p>Rate a movie to see how everyone scores.</p>
-			</div>
-		</div>
+		@TrophyEmptyState("star", "No ratings yet", "Rate a movie to see how everyone scores.")
 	}
 }
 

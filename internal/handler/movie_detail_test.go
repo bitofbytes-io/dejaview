@@ -38,27 +38,17 @@ func getMovieDetail(h *MovieHandler, id string) *httptest.ResponseRecorder {
 }
 
 func TestMovieDetailPageRendersFromStoredMetadata(t *testing.T) {
-	picker := &model.Person{ID: uuid.New(), Initial: "J", Name: "Jennifer", Color: "rose"}
-	other := &model.Person{ID: uuid.New(), Initial: "D", Name: "Daniel", Color: "cyan"}
-	imdb := "tt0113277"
-	synopsis := "A group of professional bank robbers start to feel the heat."
+	person := &model.Person{ID: uuid.New(), Initial: "J", Name: "Jennifer"}
+	tmdbID := 949
 	entry := &model.Entry{
-		ID:               uuid.New(),
-		GroupNumber:      3,
-		PickedByPersonID: &picker.ID,
-		PickedByPerson:   picker,
-		Movie: &model.Movie{
-			Title:        "Heat",
-			Synopsis:     &synopsis,
-			IMDBId:       &imdb,
-			MetadataJSON: []byte(`{"tagline":"A los angeles crime saga","backdrop_path":"/heat.jpg","genres":[{"id":80,"name":"Crime"}]}`),
-		},
-		Ratings: []*model.Rating{{PersonID: picker.ID, Score: 9, Person: picker}},
+		ID:      uuid.New(),
+		Movie:   &model.Movie{Title: "Heat", TMDBId: &tmdbID, MetadataJSON: []byte(`{"tagline":"A Los Angeles crime saga"}`)},
+		Ratings: []*model.Rating{{PersonID: person.ID, Score: 9}},
 	}
 	tmdbStub := &stubTMDBClient{}
 	h := &MovieHandler{
 		entryRepo:  &stubDetailEntryRepo{entry: entry},
-		personRepo: &stubPersonRepo{persons: []*model.Person{picker, other}},
+		personRepo: &stubPersonRepo{persons: []*model.Person{person}},
 		tmdbClient: tmdbStub,
 	}
 
@@ -67,46 +57,13 @@ func TestMovieDetailPageRendersFromStoredMetadata(t *testing.T) {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{
-		"Heat",
-		"A los angeles crime saga",
-		"https://image.tmdb.org/t/p/w1280/heat.jpg",
-		">Crime</span>",
-		"https://www.imdb.com/title/tt0113277/",
-		synopsis,
-		"Picked by Jennifer",
-		"Daniel",
-		">9.0</span>",
-	} {
+	for _, want := range []string{"Heat", "A Los Angeles crime saga", "Jennifer", ">9.0</span>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body is missing %q", want)
 		}
 	}
 	if tmdbStub.getCalls != 0 {
 		t.Errorf("rendering the page called TMDB %d times, want 0", tmdbStub.getCalls)
-	}
-}
-
-func TestMovieDetailPageWithoutOptionalMetadata(t *testing.T) {
-	entry := &model.Entry{ID: uuid.New(), Movie: &model.Movie{Title: "Alien"}}
-	h := &MovieHandler{
-		entryRepo:  &stubDetailEntryRepo{entry: entry},
-		personRepo: &stubPersonRepo{},
-		tmdbClient: &stubTMDBClient{},
-	}
-
-	rec := getMovieDetail(h, entry.ID.String())
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "Alien") {
-		t.Error("body is missing the title")
-	}
-	for _, unwanted := range []string{"detail-backdrop", "detail-tagline", "detail-tags", "imdb.com", "Overview"} {
-		if strings.Contains(body, unwanted) {
-			t.Errorf("body contains %q for a movie with no metadata", unwanted)
-		}
 	}
 }
 

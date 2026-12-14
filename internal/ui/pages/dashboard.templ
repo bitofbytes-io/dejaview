@@ -192,18 +192,14 @@ templ GroupSection(groupNum int, count int, capacity int, entries []*model.Entry
 			</span>
 		</div>
 
-		if len(entries) == 0 {
-			<p class="text-ink-muted">No movies in this group yet.</p>
-		} else {
-			<div class={ "poster-grid", templ.KV("sortable-grid", sortable) } data-group={ strconv.Itoa(groupNum) }>
-				for _, entry := range entries {
-					if sortable {
-						@components.DraggablePosterCard(entry, persons, true, true)
-					} else {
-						@components.PosterCard(entry, persons, true)
-					}
+		<div class={ "poster-grid", templ.KV("sortable-grid", sortable) } data-group={ strconv.Itoa(groupNum) }>
+			for _, entry := range entries {
+				if sortable {
+					@components.DraggablePosterCard(entry, persons)
+				} else {
+					@components.PosterCard(entry, persons)
 				}
-			</div>
-		}
+			}
+		</div>
 	</section>
 }
