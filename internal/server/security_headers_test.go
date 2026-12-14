@@ -21,25 +21,33 @@ func TestRouterSecurityHeadersCoverAllResponsePaths(t *testing.T) {
 	for _, secure := range []bool{false, true} {
 		router := New(&config.Config{APIToken: "secret", SecureCookies: secure}, nil, nil, nil, nil, nil, nil, nil, nil).Router()
 		for _, tc := range []struct {
-			name, method, path, origin string
-			status                     int
-			body, location             string
+			name, method, path, origin, forwarded string
+			status                                int
+			body, location                        string
 		}{
-			{"login", http.MethodGet, "/login", "", http.StatusOK, `name="api_key"`, ""},
-			{"static", http.MethodGet, "/static/site.webmanifest", "", http.StatusOK, string(manifest), ""},
-			{"root static", http.MethodGet, "/site.webmanifest", "", http.StatusOK, string(manifest), ""},
-			{"health", http.MethodGet, "/health", "", http.StatusOK, "ok", ""},
-			{"redirect", http.MethodGet, "/people", "", http.StatusSeeOther, "", "/login?redirect=%2Fpeople"},
-			{"blocked origin", http.MethodPost, "/login", "https://other.example", http.StatusForbidden, "", ""},
-			{"unauthorized", http.MethodPost, "/people", "http://example.com", http.StatusUnauthorized, "Unauthorized\n", ""},
-			{"not found", http.MethodGet, "/no-such-page", "", http.StatusNotFound, "404 page not found\n", ""},
+			{"login", http.MethodGet, "/login", "", "", http.StatusOK, `name="api_key"`, ""},
+			{"static", http.MethodGet, "/static/site.webmanifest", "", "", http.StatusOK, string(manifest), ""},
+			{"root static", http.MethodGet, "/site.webmanifest", "", "", http.StatusOK, string(manifest), ""},
+			{"health", http.MethodGet, "/health", "", "", http.StatusOK, "ok", ""},
+			{"HTTP forwarded as HTTP", http.MethodGet, "http://example.com/health", "", "http", http.StatusOK, "ok", ""},
+			{"HTTP forwarded as HTTPS", http.MethodGet, "http://example.com/health", "", "https", http.StatusOK, "ok", ""},
+			{"HTTPS forwarded as HTTP", http.MethodGet, "https://example.com/health", "", "http", http.StatusOK, "ok", ""},
+			{"HTTPS forwarded as HTTPS", http.MethodGet, "https://example.com/health", "", "https", http.StatusOK, "ok", ""},
+			{"redirect", http.MethodGet, "/people", "", "", http.StatusSeeOther, "", "/login?redirect=%2Fpeople"},
+			{"blocked origin", http.MethodPost, "/login", "https://other.example", "", http.StatusForbidden, "", ""},
+			{"unauthorized", http.MethodPost, "/people", "http://example.com", "", http.StatusUnauthorized, "Unauthorized\n", ""},
+			{"not found", http.MethodGet, "/no-such-page", "", "", http.StatusNotFound, "404 page not found\n", ""},
 			// The public movie route reaches the nil repository; Recoverer emits 500.
-			{"recovered panic", http.MethodGet, "/movies/0b0a8f5e-2d86-4a46-8f0c-5e0d3f2f6f11", "", http.StatusInternalServerError, "", ""},
+			{"recovered panic", http.MethodGet, "/movies/0b0a8f5e-2d86-4a46-8f0c-5e0d3f2f6f11", "", "", http.StatusInternalServerError, "", ""},
 		} {
 			t.Run(fmt.Sprintf("secure=%t/%s", secure, tc.name), func(t *testing.T) {
 				r := httptest.NewRequest(tc.method, tc.path, nil)
 				if tc.origin != "" {
 					r.Header.Set("Origin", tc.origin)
+				}
+				if tc.forwarded != "" {
+					r.Header.Set("X-Forwarded-Proto", tc.forwarded)
+					r.Header.Set("Forwarded", "proto="+tc.forwarded)
 				}
 				w := httptest.NewRecorder()
 				router.ServeHTTP(w, r)

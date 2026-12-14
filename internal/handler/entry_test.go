@@ -22,7 +22,6 @@ type stubEntryStore struct {
 	reorderErr   error
 	reorderCalls int
 	deleteErr    error
-	deleteCalls  int
 }
 
 func (s *stubEntryStore) Update(ctx context.Context, id uuid.UUID, input model.UpdateEntryInput) error {
@@ -32,7 +31,6 @@ func (s *stubEntryStore) Update(ctx context.Context, id uuid.UUID, input model.U
 }
 
 func (s *stubEntryStore) Delete(ctx context.Context, id uuid.UUID) error {
-	s.deleteCalls++
 	return s.deleteErr
 }
 
