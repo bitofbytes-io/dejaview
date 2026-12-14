@@ -31,7 +31,8 @@ templ LoginPage(errorType string, redirectURL string) {
 					</div>
 				}
 
-				<form action="/login" method="POST" class="space-y-4">
+				<!-- Not boosted: HTMX drops 4xx bodies, which would hide the 429 rate-limit page. -->
+				<form action="/login" method="POST" class="space-y-4" hx-boost="false">
 					<input type="hidden" name="redirect" value={ redirectURL }/>
 
 					<div>

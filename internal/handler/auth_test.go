@@ -119,6 +119,10 @@ func assertRateLimited(t *testing.T, recorder *httptest.ResponseRecorder) {
 	if !strings.Contains(body, "Too many failed attempts") || !strings.Contains(body, `value="/stats"`) {
 		t.Fatalf("rate-limited page lacks the message or the redirect:\n%s", body)
 	}
+	// HTMX does not swap 4xx responses, so a boosted form would never show this page.
+	if !strings.Contains(body, `hx-boost="false"`) {
+		t.Fatalf("login form is boosted, so HTMX would discard the 429 page:\n%s", body)
+	}
 }
 
 func TestLoginRateLimitsFailuresPerVerifiedIP(t *testing.T) {
