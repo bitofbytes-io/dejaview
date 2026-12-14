@@ -126,7 +126,7 @@ func TestDeleteEntryMapsRepositoryErrors(t *testing.T) {
 			if recorder.Code != tc.want {
 				t.Fatalf("expected status %d, got %d", tc.want, recorder.Code)
 			}
-			if got := recorder.Header().Get("HX-Redirect"); got != tc.wantRedirect {
+			if got := recorder.Result().Header.Get("HX-Redirect"); got != tc.wantRedirect {
 				t.Fatalf("HX-Redirect = %q, want %q", got, tc.wantRedirect)
 			}
 			hasToast := strings.Contains(recorder.Header().Get("HX-Trigger"), "Entry deleted!")
