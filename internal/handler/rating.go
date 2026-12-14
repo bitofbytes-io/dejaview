@@ -164,13 +164,21 @@ func parseRatingChanges(form url.Values) ([]model.RatingChange, error) {
 			return nil, errors.New("duplicate rating for person")
 		}
 		seen[personID] = true
+		// Compare with what the form displayed, since another browser may
+		// have saved a different score while this page was open.
+		original := "original[" + personID.String() + "]"
 		change := model.RatingChange{PersonID: personID}
 		if value := strings.TrimSpace(values[0]); value != "" {
 			score, err := strconv.ParseFloat(value, 64)
 			if err != nil || math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 10 {
 				return nil, errors.New("ratings must be numbers from 0 to 10")
 			}
+			if previous, err := strconv.ParseFloat(form.Get(original), 64); err == nil && previous == score {
+				continue
+			}
 			change.Score = &score
+		} else if form.Has(original) && form.Get(original) == "" {
+			continue
 		}
 		changes = append(changes, change)
 	}
