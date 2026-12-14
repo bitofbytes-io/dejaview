@@ -2,11 +2,13 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -185,7 +187,28 @@ func TestAddFromTMDBReusesExistingMovie(t *testing.T) {
 	}
 }
 
-const invalidGroupTrigger = `{"showToast": {"message": "Pick a group from the list", "type": "error"}, "refreshGroups": true}`
+func assertHXTrigger(t *testing.T, got, want string) {
+	t.Helper()
+	if want == "" {
+		if got != "" {
+			t.Fatalf("unexpected HX-Trigger: %q", got)
+		}
+		return
+	}
+
+	var gotJSON, wantJSON any
+	if err := json.Unmarshal([]byte(got), &gotJSON); err != nil {
+		t.Fatalf("invalid HX-Trigger %q: %v", got, err)
+	}
+	if err := json.Unmarshal([]byte(want), &wantJSON); err != nil {
+		t.Fatalf("invalid expected HX-Trigger %q: %v", want, err)
+	}
+	if !reflect.DeepEqual(gotJSON, wantJSON) {
+		t.Fatalf("HX-Trigger = %s, want %s", got, want)
+	}
+}
+
+const invalidGroupTrigger = `{"refreshGroups": true, "showToast": {"type": "error", "message": "Pick a group from the list"}}`
 
 func TestAddFromTMDBRejectsInvalidForm(t *testing.T) {
 	for _, tc := range []struct {
@@ -206,9 +229,7 @@ func TestAddFromTMDBRejectsInvalidForm(t *testing.T) {
 			if rec.Code != http.StatusBadRequest || rec.Body.String() != tc.wantMessage+"\n" {
 				t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
 			}
-			if trigger := rec.Header().Get("HX-Trigger"); trigger != tc.wantTrigger {
-				t.Fatalf("unexpected trigger %q", trigger)
-			}
+			assertHXTrigger(t, rec.Header().Get("HX-Trigger"), tc.wantTrigger)
 		})
 	}
 }
@@ -262,9 +283,10 @@ func TestEntryCreationMetrics(t *testing.T) {
 			client := &stubTMDBClient{details: tc.details, err: tc.tmdbErr}
 			h := &MovieHandler{movieRepo: movies, entryRepo: entries, tmdbClient: client, metrics: m}
 			rec := postAddFromTMDB(h, url.Values{"tmdb_id": {"348"}, "group_number": {"2"}})
-			if rec.Code != tc.wantStatus || client.getCalls != tc.wantCalls || rec.Header().Get("HX-Trigger") != tc.wantTrigger {
-				t.Fatalf("status=%d calls=%d trigger=%q", rec.Code, client.getCalls, rec.Header().Get("HX-Trigger"))
+			if rec.Code != tc.wantStatus || client.getCalls != tc.wantCalls {
+				t.Fatalf("status=%d calls=%d", rec.Code, client.getCalls)
 			}
+			assertHXTrigger(t, rec.Header().Get("HX-Trigger"), tc.wantTrigger)
 			if tc.wantCalls == 0 && len(movies.created) != 0 {
 				t.Fatal("unexpected movie creation attempt")
 			}
