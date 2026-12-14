@@ -13,6 +13,30 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+func TestEntryRejectsLegacyGroupGapPostgres(t *testing.T) {
+	pool := ratingTestPool(t)
+	ctx := t.Context()
+	repo := NewEntryRepository(pool)
+	first := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "First"), 1)
+	third := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Third"), 2)
+	if _, err := pool.Exec(ctx, "UPDATE entries SET group_number = 3 WHERE id = $1", third.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	gap := 2
+	if err := repo.CheckGroup(ctx, gap); !errors.Is(err, ErrInvalidGroup) {
+		t.Errorf("check gap: expected ErrInvalidGroup, got %v", err)
+	}
+	if _, err := repo.Create(ctx, model.CreateEntryInput{MovieID: first.MovieID, GroupNumber: gap}); !errors.Is(err, ErrInvalidGroup) {
+		t.Fatalf("create in gap: expected ErrInvalidGroup, got %v", err)
+	}
+	for _, id := range []uuid.UUID{first.ID, third.ID} {
+		if err := repo.Update(ctx, id, model.UpdateEntryInput{GroupNumber: &gap}); !errors.Is(err, ErrInvalidGroup) {
+			t.Fatalf("move into gap: expected ErrInvalidGroup, got %v", err)
+		}
+	}
+}
+
 func TestEntryUpdateMovesGroupPostgres(t *testing.T) {
 	pool := ratingTestPool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
