@@ -69,10 +69,17 @@ func putRatings(h *RatingHandler, id, body string) *httptest.ResponseRecorder {
 }
 
 func TestSaveRatings(t *testing.T) {
-	entry := &model.Entry{ID: uuid.New()}
-	id := entry.ID.String()
+	entryID := uuid.New()
+	id := entryID.String()
 	deleted, added, updated := uuid.UUID{1}, uuid.UUID{2}, uuid.UUID{3}
 	unchanged, unrated := uuid.UUID{4}, uuid.UUID{5}
+	persons := []*model.Person{{ID: updated, Name: "Ana"}, {ID: unchanged, Name: "Ben"}}
+	entryWithScore := func(score float64) *model.Entry {
+		return &model.Entry{ID: entryID, Ratings: []*model.Rating{
+			{PersonID: updated, Score: score},
+			{PersonID: unchanged, Score: 6},
+		}}
+	}
 	form := url.Values{}
 	setRating := func(person uuid.UUID, original, value string) {
 		form.Set("original["+person.String()+"]", original)
@@ -95,16 +102,17 @@ func TestSaveRatings(t *testing.T) {
 		entries        []*model.Entry
 		status         int
 		want           []ratingBatch
+		wantScore      string
 	}{
-		{"invalid entry ID", "not-a-uuid", form.Encode(), nil, http.StatusBadRequest, nil},
-		{"missing entry", id, form.Encode(), nil, http.StatusNotFound, nil},
-		{"missing after refetch", id, "", []*model.Entry{entry}, http.StatusNotFound, nil},
-		{"untouched ratings", id, untouched, []*model.Entry{entry, entry}, http.StatusOK, nil},
-		{"only edited ratings", id, form.Encode(), []*model.Entry{entry, entry}, http.StatusOK, []ratingBatch{{entry.ID, edits}}},
+		{"invalid entry ID", "not-a-uuid", form.Encode(), nil, http.StatusBadRequest, nil, ""},
+		{"missing entry", id, form.Encode(), nil, http.StatusNotFound, nil, ""},
+		{"missing after refetch", id, "", []*model.Entry{entryWithScore(5)}, http.StatusNotFound, nil, ""},
+		{"untouched ratings", id, untouched, []*model.Entry{entryWithScore(5), entryWithScore(5)}, http.StatusOK, nil, "5.0"},
+		{"only edited ratings", id, form.Encode(), []*model.Entry{entryWithScore(5), entryWithScore(7.5)}, http.StatusOK, []ratingBatch{{entryID, edits}}, "7.5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ratings := &stubRatingRepo{}
-			h := &RatingHandler{ratingRepo: ratings, entryRepo: &stubEntryRepo{entries: tc.entries}, personRepo: &stubPersonRepo{}}
+			h := &RatingHandler{ratingRepo: ratings, entryRepo: &stubEntryRepo{entries: tc.entries}, personRepo: &stubPersonRepo{persons: persons}}
 			rec := putRatings(h, tc.id, tc.body)
 			if rec.Code != tc.status {
 				t.Fatalf("status %d, want %d", rec.Code, tc.status)
@@ -112,9 +120,15 @@ func TestSaveRatings(t *testing.T) {
 			if !reflect.DeepEqual(ratings.batches, tc.want) {
 				t.Errorf("submitted batches %v, want %v", ratings.batches, tc.want)
 			}
-			// The outerHTML replacement must retain the target ID.
-			if tc.status == http.StatusOK && !strings.HasPrefix(strings.TrimSpace(rec.Body.String()), `<div class="card" id="ratings-section">`) {
-				t.Fatalf("expected ratings card fragment root, got %q", rec.Body.String())
+			if tc.status == http.StatusOK {
+				body := strings.TrimSpace(rec.Body.String())
+				// The outerHTML replacement must retain the target ID.
+				if !strings.HasPrefix(body, `<div class="card" id="ratings-section">`) {
+					t.Fatalf("expected ratings card fragment root, got %q", body)
+				}
+				if !strings.Contains(body, ">"+tc.wantScore+"</span>") {
+					t.Errorf("expected refetched score %s in ratings card, got %q", tc.wantScore, body)
+				}
 			}
 		})
 	}
