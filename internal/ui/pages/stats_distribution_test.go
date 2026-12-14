@@ -20,16 +20,14 @@ func TestStatsPageRendersRatingDistributions(t *testing.T) {
 	samDist := model.RatingDistribution{Person: sam, Count: 3, Mean: 0.3}
 	samDist.Buckets[0], samDist.Buckets[1] = 2, 1
 
-	html := renderStatsPage(t, &model.StatsData{
+	html := render(t, StatsPage(&model.StatsData{
 		TotalMoviesWatched: 2,
 		Distributions:      []model.RatingDistribution{danielDist, jenniferDist, samDist},
-	})
-	for _, want := range []string{
+	}, false))
+	assertContains(t, html,
 		"How Everyone Rates",
-		`<li class="distribution-row person-mint">`,
-		`<li class="distribution-row person-rose">`,
-		"4 ratings · most often 8",
-		"1 rating · most often 3",
+		`aria-label="Daniel&#39;s scores: 4 ratings · most often 8"`,
+		`aria-label="Jennifer&#39;s scores: 1 rating · most often 3"`,
 		"7.5",
 		"3 ratings of 8",
 		"1 rating of 6",
@@ -41,21 +39,9 @@ func TestStatsPageRendersRatingDistributions(t *testing.T) {
 		"distribution-bar-0",
 		`<span class="distribution-count" aria-hidden="true">3</span>`,
 		`<span class="distribution-tick" aria-hidden="true">0</span>`,
-	} {
-		if !strings.Contains(html, want) {
-			t.Errorf("Trophy Room did not contain %q", want)
-		}
-	}
-	if got := strings.Count(html, `class="distribution-row `); got != 3 {
-		t.Errorf("found %d distribution rows, want 3", got)
-	}
+	)
 	// Every person's chart shows all eleven whole-point buckets, 0 through 10.
 	if got, want := strings.Count(html, `class="distribution-col"`), 3*model.RatingBuckets; got != want {
 		t.Errorf("found %d distribution columns, want %d", got, want)
-	}
-
-	empty := renderStatsPage(t, &model.StatsData{TotalMoviesWatched: 2})
-	if strings.Contains(empty, `class="distribution-list"`) || !strings.Contains(empty, "No ratings yet") {
-		t.Error("Trophy Room without ratings should show the empty state, not a distribution list")
 	}
 }

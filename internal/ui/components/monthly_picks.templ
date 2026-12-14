@@ -39,13 +39,7 @@ templ MonthlyPicks(months []model.MonthlyPicks) {
 			}
 		</ol>
 	} else {
-		<div class="top-movies-empty">
-			@Icon("bar-chart", "")
-			<div>
-				<h3>No picks in the last year</h3>
-				<p>Movies added in the last 12 months show up here, by who picked them.</p>
-			</div>
-		</div>
+		@TrophyEmptyState("bar-chart", "No picks in the last year", "Movies added in the last 12 months show up here, by who picked them.")
 	}
 }
 
