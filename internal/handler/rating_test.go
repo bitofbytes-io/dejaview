@@ -71,18 +71,25 @@ func putRatings(h *RatingHandler, id, body string) *httptest.ResponseRecorder {
 func TestSaveRatings(t *testing.T) {
 	entry := &model.Entry{ID: uuid.New()}
 	id := entry.ID.String()
-	deleted, added := uuid.UUID{1}, uuid.UUID{2}
+	deleted, added, updated := uuid.UUID{1}, uuid.UUID{2}, uuid.UUID{3}
+	unchanged, unrated := uuid.UUID{4}, uuid.UUID{5}
 	form := url.Values{}
 	setRating := func(person uuid.UUID, original, value string) {
 		form.Set("original["+person.String()+"]", original)
 		form.Set("rating["+person.String()+"]", value)
 	}
+	setRating(unchanged, "6.0", "6")
+	setRating(unrated, "", "")
+	untouched := form.Encode()
+
 	setRating(deleted, "7.0", "")
 	setRating(added, "", "8.5")
-	setRating(uuid.New(), "6.0", "6")
-	setRating(uuid.New(), "", "")
-
-	edits := []model.RatingChange{{PersonID: deleted}, {PersonID: added, Score: new(8.5)}}
+	setRating(updated, "5.0", "7.5")
+	edits := []model.RatingChange{
+		{PersonID: deleted},
+		{PersonID: added, Score: new(8.5)},
+		{PersonID: updated, Score: new(7.5)},
+	}
 	for _, tc := range []struct {
 		name, id, body string
 		entries        []*model.Entry
@@ -92,6 +99,7 @@ func TestSaveRatings(t *testing.T) {
 		{"invalid entry ID", "not-a-uuid", form.Encode(), nil, http.StatusBadRequest, nil},
 		{"missing entry", id, form.Encode(), nil, http.StatusNotFound, nil},
 		{"missing after refetch", id, "", []*model.Entry{entry}, http.StatusNotFound, nil},
+		{"untouched ratings", id, untouched, []*model.Entry{entry, entry}, http.StatusOK, nil},
 		{"only edited ratings", id, form.Encode(), []*model.Entry{entry, entry}, http.StatusOK, []ratingBatch{{entry.ID, edits}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
