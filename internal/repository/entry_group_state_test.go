@@ -7,91 +7,10 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/google/uuid"
 )
-
-// All numeric targets remain in range after compaction. A range check alone
-// would therefore silently direct create/move to the original fourth group.
-func TestEntryRejectsRenumberedTargetWhileWaitingPostgres(t *testing.T) {
-	for _, commit := range []bool{true, false} {
-		for _, operation := range []string{"create", "move", "reorder"} {
-			t.Run(fmt.Sprintf("%s/commit=%v", operation, commit), func(t *testing.T) {
-				pool := ratingTestPool(t)
-				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-				defer cancel()
-				repo := NewEntryRepository(pool)
-				entries := make([]*model.Entry, 4)
-				for i := range entries {
-					entries[i] = createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Resident"), i+1)
-				}
-				// Keep the move's source group alive.
-				mover := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Mover"), 1)
-				movie := insertTestMovie(t, ctx, pool, "New")
-				tx, err := pool.Begin(ctx)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer func() { _ = tx.Rollback(context.Background()) }()
-				if err := lockEntryGroups(ctx, tx); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := tx.Exec(ctx, "DELETE FROM entries WHERE id=$1", entries[1].ID); err != nil {
-					t.Fatal(err)
-				}
-				if err := compactEntryGroups(ctx, tx, 2); err != nil {
-					t.Fatal(err)
-				}
-				done := make(chan error, 1)
-				go func() {
-					switch operation {
-					case "create":
-						_, err := repo.Create(ctx, model.CreateEntryInput{MovieID: movie, GroupNumber: 3})
-						done <- err
-					case "move":
-						target := 3
-						done <- repo.Update(ctx, mover.ID, model.UpdateEntryInput{GroupNumber: &target})
-					case "reorder":
-						done <- repo.ReorderEntries(ctx, 3, []uuid.UUID{entries[2].ID})
-					}
-				}()
-				waitForBlockedMove(t, ctx, pool, done)
-				if commit {
-					err = tx.Commit(ctx)
-				} else {
-					err = tx.Rollback(ctx)
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				var want error
-				if commit {
-					want = ErrGroupNumberingChanged
-					if operation == "reorder" {
-						want = ErrReorderMismatch
-					}
-				}
-				if err := <-done; !errors.Is(err, want) {
-					t.Fatalf("writer returned %v, want %v", err, want)
-				}
-				if commit {
-					if group, pos := entryGroupAndPosition(t, ctx, pool, mover.ID); group != 1 || pos != 2 {
-						t.Fatalf("rejected move changed source: %d/%d", group, pos)
-					}
-					if group, pos := entryGroupAndPosition(t, ctx, pool, entries[3].ID); group != 3 || pos != 1 {
-						t.Fatalf("replacement target changed: %d/%d", group, pos)
-					}
-					var count int
-					if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM entries WHERE movie_id=$1", movie).Scan(&count); err != nil || count != 0 {
-						t.Fatalf("rejected add persisted: count=%d err=%v", count, err)
-					}
-				}
-			})
-		}
-	}
-}
 
 func TestEntryRejectsStaleDashboardVersionPostgres(t *testing.T) {
 	for _, removed := range []int{2, 4} {

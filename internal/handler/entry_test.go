@@ -77,7 +77,6 @@ func TestUpdateEntryMapsRepositoryErrors(t *testing.T) {
 	}{
 		{"moved", nil, http.StatusOK},
 		{"duplicate in target group", repository.ErrEntryExistsInGroup, http.StatusConflict},
-		{"moved concurrently", repository.ErrEntryGroupChanged, http.StatusConflict},
 		{"numbering changed", repository.ErrGroupNumberingChanged, http.StatusConflict},
 		{"missing entry", repository.ErrEntryNotFound, http.StatusNotFound},
 		{"invalid target group", repository.ErrInvalidGroup, http.StatusBadRequest},

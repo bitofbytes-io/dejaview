@@ -71,20 +71,12 @@ func checkGroupVersion(ctx context.Context, tx pgx.Tx, expected int64) error {
 	return nil
 }
 
-// maxMoveAttempts bounds retries when a concurrent move changes the entry's
-// group between reading it and acquiring the group locks.
-const maxMoveAttempts = 3
-
-// moveEntryToGroup moves an entry to the end of targetGroup within tx. It
-// returns with the entry row locked and empty groups compacted. The target
-// group number shifts down if removing the source left a gap before it.
+// moveEntryToGroup requires lockEntryGroups. It appends the entry to the
+// target group, then compacts groups if the source became empty.
 func moveEntryToGroup(ctx context.Context, tx pgx.Tx, id uuid.UUID, targetGroup int) error {
-	if err := lockEntryGroups(ctx, tx); err != nil {
-		return err
-	}
 	var sourceGroup int
 	var movieID uuid.UUID
-	err := tx.QueryRow(ctx, "SELECT group_number, movie_id FROM entries WHERE id = $1", id).Scan(&sourceGroup, &movieID)
+	err := tx.QueryRow(ctx, "SELECT group_number, movie_id FROM entries WHERE id = $1 FOR UPDATE", id).Scan(&sourceGroup, &movieID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrEntryNotFound
 	}
@@ -92,32 +84,6 @@ func moveEntryToGroup(ctx context.Context, tx pgx.Tx, id uuid.UUID, targetGroup 
 		return fmt.Errorf("move entry read group: %w", err)
 	}
 
-	// Lock both groups in ascending order so concurrent moves cannot deadlock.
-	// A same-group request still takes the lock so the recheck below cannot
-	// miss a concurrent move that has not committed yet.
-	groups := []int{min(sourceGroup, targetGroup)}
-	if sourceGroup != targetGroup {
-		groups = append(groups, max(sourceGroup, targetGroup))
-	}
-	for _, group := range groups {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(1, $1)", group); err != nil {
-			return fmt.Errorf("move entry lock group: %w", err)
-		}
-	}
-
-	// Group changes only happen while holding the source group's lock, so a
-	// mismatch here means another move won the race; retry with fresh locks.
-	var lockedGroup int
-	err = tx.QueryRow(ctx, "SELECT group_number FROM entries WHERE id = $1 FOR UPDATE", id).Scan(&lockedGroup)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrEntryNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("move entry recheck group: %w", err)
-	}
-	if lockedGroup != sourceGroup {
-		return ErrEntryGroupChanged
-	}
 	if sourceGroup == targetGroup {
 		return nil
 	}
@@ -155,9 +121,9 @@ func moveEntryToGroup(ctx context.Context, tx pgx.Tx, id uuid.UUID, targetGroup 
 	return compactEntryGroups(ctx, tx, sourceGroup)
 }
 
-// lockEntryGroups reserves (1, 0) for all entry mutations, before any group
-// reads, per-group locks, or row locks. Group numbers start at 1. This keeps
-// inserts and reorders from racing with renumbering in another transaction.
+// lockEntryGroups serializes all entry mutations on (1, 0) because compaction
+// can renumber other groups. Each writer takes it once before validating group
+// versions, reading groups or positions, or locking entry rows.
 func lockEntryGroups(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(1, 0)"); err != nil {
 		return fmt.Errorf("lock entry groups: %w", err)

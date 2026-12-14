@@ -171,10 +171,10 @@ func TestEntryUpdateConcurrentMovesPostgres(t *testing.T) {
 	}
 }
 
-// waitForBlockedMove waits until this test schema's pending writer is blocked.
+// waitForBlockedWriter waits until this test schema's pending writer is blocked.
 // Each test uses a unique application_name so concurrent test processes cannot
 // make another schema's lock wait satisfy this check.
-func waitForBlockedMove(t *testing.T, ctx context.Context, pool *pgxpool.Pool, moved <-chan error) {
+func waitForBlockedWriter(t *testing.T, ctx context.Context, pool *pgxpool.Pool, done <-chan error) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -183,7 +183,7 @@ func waitForBlockedMove(t *testing.T, ctx context.Context, pool *pgxpool.Pool, m
 			SELECT EXISTS (
 				SELECT 1 FROM pg_locks l
 				JOIN pg_stat_activity a ON a.pid = l.pid
-				WHERE NOT l.granted AND a.datname = current_database()
+				WHERE NOT l.granted AND l.locktype = 'advisory' AND a.datname = current_database()
 				  AND a.application_name = current_setting('application_name')
 			)`).Scan(&waiting); err != nil {
 			t.Fatal(err)
@@ -192,19 +192,18 @@ func waitForBlockedMove(t *testing.T, ctx context.Context, pool *pgxpool.Pool, m
 			return
 		}
 		select {
-		case err := <-moved:
-			t.Fatalf("move finished before the competing move committed: %v", err)
+		case err := <-done:
+			t.Fatalf("writer finished before the competing transaction ended: %v", err)
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("move never blocked behind the competing move")
+			t.Fatal("writer never blocked behind the competing transaction")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 }
 
-// competingMove moves id to group in an open transaction that holds the group
-// locks and the row lock until the caller commits it.
+// competingMove moves id to group and leaves the transaction open.
 func competingMove(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, group int) pgx.Tx {
 	t.Helper()
 	tx, err := pool.Begin(ctx)
@@ -212,6 +211,9 @@ func competingMove(t *testing.T, ctx context.Context, pool *pgxpool.Pool, id uui
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if err := lockEntryGroups(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
 	if err := moveEntryToGroup(ctx, tx, id, group); err != nil {
 		t.Fatalf("competing move: %v", err)
 	}
@@ -234,99 +236,56 @@ func assertContiguousGroups(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	}
 }
 
-// TestEntryUpdateSerializesCompetingMovePostgres verifies a second move waits
-// for the global lock before reading the entry's group, then uses the new group.
+// The waiting move must use the committed source group even when the request
+// originally looked like a same-group update.
 func TestEntryUpdateSerializesCompetingMovePostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	repo := NewEntryRepository(pool)
+	for _, tc := range []struct {
+		name   string
+		target int
+	}{
+		{"move onward", 3},
+		{"move back to original group", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := ratingTestPool(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			repo := NewEntryRepository(pool)
+			for group := 1; group <= 3; group++ {
+				for range 2 {
+					insertTestEntry(t, ctx, pool, insertTestMovie(t, ctx, pool, "Resident"), group)
+				}
+			}
+			contested := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Contested"), 1)
+			var picker uuid.UUID
+			if err := pool.QueryRow(ctx, "SELECT id FROM persons LIMIT 1").Scan(&picker); err != nil {
+				t.Fatal(err)
+			}
 
-	// Each test uses its own schema; keep the fixture groups contiguous.
-	const source, competing, target = 1, 2, 3
-	for _, group := range []int{source, competing, target} {
-		insertTestEntry(t, ctx, pool, insertTestMovie(t, ctx, pool, "Resident"), group)
-		insertTestEntry(t, ctx, pool, insertTestMovie(t, ctx, pool, "Resident"), group)
+			tx := competingMove(t, ctx, pool, contested.ID, 2)
+			done := make(chan error, 1)
+			go func() {
+				done <- repo.Update(ctx, contested.ID, model.UpdateEntryInput{GroupNumber: &tc.target, PickedByPersonID: &picker})
+			}()
+			waitForBlockedWriter(t, ctx, pool, done)
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatalf("move after competing move: %v", err)
+			}
+
+			entry, err := repo.GetByID(ctx, contested.ID)
+			if err != nil || entry == nil {
+				t.Fatalf("read contested entry: %+v, %v", entry, err)
+			}
+			if entry.GroupNumber != tc.target || entry.Position != 3 || entry.PickedByPersonID == nil || *entry.PickedByPersonID != picker {
+				t.Fatalf("contested entry at group=%d position=%d picked_by=%v, want group=%d position=3 picked_by=%v",
+					entry.GroupNumber, entry.Position, entry.PickedByPersonID, tc.target, picker)
+			}
+			counts := map[int]int{1: 2, 2: 2, 3: 2}
+			counts[tc.target]++
+			assertContiguousGroups(t, ctx, pool, counts)
+		})
 	}
-	// The contested entry is last in its group, so moving it out leaves no gap.
-	contested := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Contested"), source)
-
-	// The competing move holds the source and competing group locks, uncommitted.
-	competingTx := competingMove(t, ctx, pool, contested.ID, competing)
-
-	targetGroup := target
-	moved := make(chan error, 1)
-	go func() {
-		moved <- repo.Update(ctx, contested.ID, model.UpdateEntryInput{GroupNumber: &targetGroup})
-	}()
-
-	// The second move must wait before reading any group numbers.
-	waitForBlockedMove(t, ctx, pool, moved)
-
-	if err := competingTx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-moved; err != nil {
-		t.Fatalf("move after competing move: %v", err)
-	}
-
-	var groups int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM entries WHERE id = $1`, contested.ID).Scan(&groups); err != nil || groups != 1 {
-		t.Fatalf("contested entry appears %d times, err=%v", groups, err)
-	}
-	if group, position := entryGroupAndPosition(t, ctx, pool, contested.ID); group != target || position != 3 {
-		t.Fatalf("contested entry at group=%d position=%d, want group=%d position=3", group, position, target)
-	}
-	assertContiguousGroups(t, ctx, pool, map[int]int{source: 2, competing: 2, target: 3})
-}
-
-// TestEntryUpdateSameGroupRechecksUnderLockPostgres covers a request that names
-// the entry's current group while a competing move to another group is still
-// uncommitted: the request must not report success with the entry left in the
-// other group, so it rechecks under the lock and moves the entry back.
-func TestEntryUpdateSameGroupRechecksUnderLockPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	repo := NewEntryRepository(pool)
-
-	// Each test uses its own schema; keep the fixture groups contiguous.
-	const home, competing = 1, 2
-	for _, group := range []int{home, competing} {
-		insertTestEntry(t, ctx, pool, insertTestMovie(t, ctx, pool, "Resident"), group)
-		insertTestEntry(t, ctx, pool, insertTestMovie(t, ctx, pool, "Resident"), group)
-	}
-	contested := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Contested"), home)
-	var picker uuid.UUID
-	if err := pool.QueryRow(ctx, `SELECT id FROM persons ORDER BY initial LIMIT 1`).Scan(&picker); err != nil {
-		t.Fatal(err)
-	}
-
-	competingTx := competingMove(t, ctx, pool, contested.ID, competing)
-
-	homeGroup := home
-	moved := make(chan error, 1)
-	go func() {
-		moved <- repo.Update(ctx, contested.ID, model.UpdateEntryInput{GroupNumber: &homeGroup, PickedByPersonID: &picker})
-	}()
-
-	// The request blocks behind the competing move before reading its group.
-	waitForBlockedMove(t, ctx, pool, moved)
-
-	if err := competingTx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-moved; err != nil {
-		t.Fatalf("same-group update after competing move: %v", err)
-	}
-
-	entry, err := repo.GetByID(ctx, contested.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if entry.GroupNumber != home || entry.Position != 3 || entry.PickedByPersonID == nil || *entry.PickedByPersonID != picker {
-		t.Fatalf("contested entry at group=%d position=%d picked_by=%v, want group=%d position=3 picked_by=%v",
-			entry.GroupNumber, entry.Position, entry.PickedByPersonID, home, picker)
-	}
-	assertContiguousGroups(t, ctx, pool, map[int]int{home: 3, competing: 2})
 }

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -96,19 +97,38 @@ func TestEntryCompactsGroupsPostgres(t *testing.T) {
 	}
 }
 
-// Hold a compaction uncommitted and verify every writer waits before reading
-// group numbers. A stale create is rejected; reorder cannot touch a new group.
+// Removing group 2 leaves group 3 in range but changes which entries it
+// contains. Writers must wait for commit or rollback before using the target.
 func TestEntryCompactionSerializesWritersPostgres(t *testing.T) {
-	for _, operation := range []string{"create", "delete", "reorder", "move"} {
-		t.Run(operation, func(t *testing.T) {
+	for _, tc := range []struct {
+		operation string
+		target    int
+		commit    bool
+		wantErr   error
+	}{
+		{"create", 3, true, ErrGroupNumberingChanged},
+		{"create", 5, true, ErrGroupNumberingChanged},
+		{"move", 3, true, ErrGroupNumberingChanged},
+		{"move from renumbered group", 1, true, ErrGroupNumberingChanged},
+		{"reorder", 3, true, ErrReorderMismatch},
+		{"delete", 0, true, nil},
+		{"create", 3, false, nil},
+		{"move", 3, false, nil},
+		{"reorder", 3, false, nil},
+	} {
+		t.Run(fmt.Sprintf("%s/target=%d/commit=%v", tc.operation, tc.target, tc.commit), func(t *testing.T) {
 			pool := ratingTestPool(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			repo := NewEntryRepository(pool)
-			createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "First"), 1)
-			middle := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Middle"), 2)
-			last := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Last"), 3)
+			resident := func(group int) *model.Entry {
+				return createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Resident"), group)
+			}
+			resident(1) // Keep the mover's source group alive.
+			mover := resident(1)
+			middle, third, fourth := resident(2), resident(3), resident(4)
 			movie := insertTestMovie(t, ctx, pool, "New")
+
 			tx, err := pool.Begin(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -123,36 +143,53 @@ func TestEntryCompactionSerializesWritersPostgres(t *testing.T) {
 			if err := compactEntryGroups(ctx, tx, 2); err != nil {
 				t.Fatal(err)
 			}
+
 			done := make(chan error, 1)
 			go func() {
-				switch operation {
+				switch tc.operation {
 				case "create":
-					_, err := repo.Create(ctx, model.CreateEntryInput{MovieID: movie, GroupNumber: 4})
+					_, err := repo.Create(ctx, model.CreateEntryInput{MovieID: movie, GroupNumber: tc.target})
 					done <- err
-				case "delete":
-					done <- repo.Delete(ctx, last.ID)
-				case "reorder":
-					done <- repo.ReorderEntries(ctx, 3, []uuid.UUID{last.ID})
 				case "move":
-					target := 1
-					done <- repo.Update(ctx, last.ID, model.UpdateEntryInput{GroupNumber: &target})
+					done <- repo.Update(ctx, mover.ID, model.UpdateEntryInput{GroupNumber: &tc.target})
+				case "move from renumbered group":
+					done <- repo.Update(ctx, fourth.ID, model.UpdateEntryInput{GroupNumber: &tc.target})
+				case "reorder":
+					done <- repo.ReorderEntries(ctx, tc.target, []uuid.UUID{third.ID})
+				case "delete":
+					done <- repo.Delete(ctx, fourth.ID)
 				}
 			}()
-			waitForBlockedMove(t, ctx, pool, done)
-			if err := tx.Commit(ctx); err != nil {
+			waitForBlockedWriter(t, ctx, pool, done)
+			if tc.commit {
+				err = tx.Commit(ctx)
+			} else {
+				err = tx.Rollback(ctx)
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
-			err = <-done
-			wantErr := map[string]error{"create": ErrGroupNumberingChanged, "move": ErrGroupNumberingChanged, "reorder": ErrReorderMismatch}[operation]
-			if !errors.Is(err, wantErr) {
-				t.Fatalf("writer error %v, want %v", err, wantErr)
+			if err := <-done; !errors.Is(err, tc.wantErr) {
+				t.Fatalf("writer returned %v, want %v", err, tc.wantErr)
 			}
 			var maxGroup, groups int
-			if err := pool.QueryRow(ctx, "SELECT COALESCE(MAX(group_number),0), COUNT(DISTINCT group_number) FROM entries").Scan(&maxGroup, &groups); err != nil {
+			if err := pool.QueryRow(ctx, "SELECT MAX(group_number), COUNT(DISTINCT group_number) FROM entries").Scan(&maxGroup, &groups); err != nil {
 				t.Fatal(err)
 			}
 			if maxGroup != groups {
 				t.Fatalf("groups have gap: max=%d count=%d", maxGroup, groups)
+			}
+			if tc.wantErr != nil {
+				if group, pos := entryGroupAndPosition(t, ctx, pool, mover.ID); group != 1 || pos != 2 {
+					t.Fatalf("rejected move changed source: %d/%d", group, pos)
+				}
+				if group, pos := entryGroupAndPosition(t, ctx, pool, fourth.ID); group != 3 || pos != 1 {
+					t.Fatalf("replacement target changed: %d/%d", group, pos)
+				}
+				var count int
+				if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM entries WHERE movie_id=$1", movie).Scan(&count); err != nil || count != 0 {
+					t.Fatalf("rejected add persisted: count=%d err=%v", count, err)
+				}
 			}
 		})
 	}
