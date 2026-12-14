@@ -145,8 +145,12 @@ func TestMovieCreateReturnsExistingTMDBMoviePostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.ID != first.ID || second.Title != "Alien" {
-		t.Fatalf("second create returned %+v, want the existing movie %s", second, first.ID)
+	var title string
+	if err := pool.QueryRow(ctx, `SELECT title FROM movies WHERE id = $1`, first).Scan(&title); err != nil {
+		t.Fatal(err)
+	}
+	if second != first || title != "Alien" {
+		t.Fatalf("second create returned %s, stored title %q, want %s and Alien", second, title, first)
 	}
 
 	// Concurrent creates all land on one row.
@@ -159,12 +163,12 @@ func TestMovieCreateReturnsExistingTMDBMoviePostgres(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			movie, err := movies.Create(ctx, model.CreateMovieInput{Title: "Heat", TMDBId: &otherID})
+			id, err := movies.Create(ctx, model.CreateMovieInput{Title: "Heat", TMDBId: &otherID})
 			if err != nil {
 				errs <- err
 				return
 			}
-			ids <- movie.ID
+			ids <- id
 		}()
 	}
 	wg.Wait()
