@@ -155,6 +155,7 @@ func (h *EntryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("entry deleted", "entry_id", entryID)
+	w.Header().Set("HX-Redirect", "/")
 	w.Header().Set("HX-Trigger", `{"showToast": {"message": "Entry deleted!", "type": "success"}, "refreshGroups": true}`)
 	w.WriteHeader(http.StatusOK)
 }

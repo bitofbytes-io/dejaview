@@ -107,13 +107,14 @@ func TestUpdateEntryMapsRepositoryErrors(t *testing.T) {
 
 func TestDeleteEntryMapsRepositoryErrors(t *testing.T) {
 	cases := []struct {
-		name string
-		err  error
-		want int
+		name         string
+		err          error
+		want         int
+		wantRedirect string
 	}{
-		{"deleted", nil, http.StatusOK},
-		{"missing entry", repository.ErrEntryNotFound, http.StatusNotFound},
-		{"unexpected", errors.New("boom"), http.StatusInternalServerError},
+		{"deleted", nil, http.StatusOK, "/"},
+		{"missing entry", repository.ErrEntryNotFound, http.StatusNotFound, ""},
+		{"unexpected", errors.New("boom"), http.StatusInternalServerError, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -127,6 +128,9 @@ func TestDeleteEntryMapsRepositoryErrors(t *testing.T) {
 			handler.Delete(recorder, req)
 			if recorder.Code != tc.want {
 				t.Fatalf("expected status %d, got %d", tc.want, recorder.Code)
+			}
+			if got := recorder.Header().Get("HX-Redirect"); got != tc.wantRedirect {
+				t.Fatalf("HX-Redirect = %q, want %q", got, tc.wantRedirect)
 			}
 			hasToast := strings.Contains(recorder.Header().Get("HX-Trigger"), "Entry deleted!")
 			if hasToast != (tc.want == http.StatusOK) {
