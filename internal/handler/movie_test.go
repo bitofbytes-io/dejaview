@@ -114,10 +114,6 @@ func (s *stubTMDBClient) GetMovie(ctx context.Context, tmdbID int) (*tmdb.MovieD
 	return s.details, s.err
 }
 
-func (s *stubTMDBClient) PosterURL(path string, size string) string {
-	return "https://images.test/" + size + path
-}
-
 func postAddFromTMDB(handler *MovieHandler, form url.Values) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/api/tmdb/add", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -144,7 +140,7 @@ func TestAddFromTMDBCreatesMovieAndEntry(t *testing.T) {
 	created := movies.created[0]
 	if created.Title != "Alien" || created.TMDBId == nil || *created.TMDBId != 348 ||
 		created.ReleaseYear == nil || *created.ReleaseYear != 1979 ||
-		created.PosterURL == nil || *created.PosterURL != "https://images.test/w500/alien.jpg" || len(created.MetadataJSON) == 0 ||
+		created.PosterURL == nil || *created.PosterURL != "https://image.tmdb.org/t/p/w500/alien.jpg" || len(created.MetadataJSON) == 0 ||
 		created.RuntimeMinutes == nil || *created.RuntimeMinutes != 117 {
 		t.Fatalf("unexpected movie input: %+v", created)
 	}
