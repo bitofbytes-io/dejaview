@@ -126,7 +126,9 @@ func TestEntryCompactionSerializesWritersPostgres(t *testing.T) {
 			}
 			resident(1) // Keep the mover's source group alive.
 			mover := resident(1)
-			middle, third, fourth := resident(2), resident(3), resident(4)
+			middle := resident(2)
+			third, peer := resident(3), resident(3)
+			fourth := resident(4)
 			movie := insertTestMovie(t, ctx, pool, "New")
 
 			tx, err := pool.Begin(ctx)
@@ -155,7 +157,8 @@ func TestEntryCompactionSerializesWritersPostgres(t *testing.T) {
 				case "move from renumbered group":
 					done <- repo.Update(ctx, fourth.ID, model.UpdateEntryInput{GroupNumber: &tc.target})
 				case "reorder":
-					done <- repo.ReorderEntries(ctx, tc.target, []uuid.UUID{third.ID})
+					// The first ID gets the highest position, swapping the two residents.
+					done <- repo.ReorderEntries(ctx, tc.target, []uuid.UUID{third.ID, peer.ID})
 				case "delete":
 					done <- repo.Delete(ctx, fourth.ID)
 				}
@@ -179,16 +182,36 @@ func TestEntryCompactionSerializesWritersPostgres(t *testing.T) {
 			if maxGroup != groups {
 				t.Fatalf("groups have gap: max=%d count=%d", maxGroup, groups)
 			}
+			assertPosition := func(id uuid.UUID, wantGroup, wantPos int) {
+				t.Helper()
+				if group, pos := entryGroupAndPosition(t, ctx, pool, id); group != wantGroup || pos != wantPos {
+					t.Fatalf("%s at %d/%d, want %d/%d", id, group, pos, wantGroup, wantPos)
+				}
+			}
 			if tc.wantErr != nil {
-				if group, pos := entryGroupAndPosition(t, ctx, pool, mover.ID); group != 1 || pos != 2 {
-					t.Fatalf("rejected move changed source: %d/%d", group, pos)
-				}
-				if group, pos := entryGroupAndPosition(t, ctx, pool, fourth.ID); group != 3 || pos != 1 {
-					t.Fatalf("replacement target changed: %d/%d", group, pos)
-				}
+				assertPosition(mover.ID, 1, 2)
+				assertPosition(fourth.ID, 3, 1)
 				var count int
 				if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM entries WHERE movie_id=$1", movie).Scan(&count); err != nil || count != 0 {
 					t.Fatalf("rejected add persisted: count=%d err=%v", count, err)
+				}
+				return
+			}
+			switch tc.operation {
+			case "create":
+				var id uuid.UUID
+				if err := pool.QueryRow(ctx, "SELECT id FROM entries WHERE movie_id=$1", movie).Scan(&id); err != nil {
+					t.Fatalf("read created entry: %v", err)
+				}
+				assertPosition(id, tc.target, 3)
+			case "move":
+				assertPosition(mover.ID, tc.target, 3)
+			case "reorder":
+				assertPosition(third.ID, tc.target, 2)
+				assertPosition(peer.ID, tc.target, 1)
+			case "delete":
+				if got, err := repo.GetByID(ctx, fourth.ID); err != nil || got != nil {
+					t.Fatalf("deleted entry still readable: %+v, err=%v", got, err)
 				}
 			}
 		})
