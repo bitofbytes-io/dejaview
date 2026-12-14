@@ -26,28 +26,20 @@ templ Poster(movie *model.Movie, size string) {
 	}
 }
 
-// PosterCard renders a clickable movie poster card. With showRatings, the
-// ratings show along the bottom, followed by outlined initials for the
-// persons who have not rated yet.
-templ PosterCard(entry *model.Entry, persons []*model.Person, showRatings bool) {
+// PosterCard shows scores followed by outlined initials for missing ratings.
+templ PosterCard(entry *model.Entry, persons []*model.Person) {
 	<a href={ templ.SafeURL("/movies/" + entry.ID.String()) } class="poster-card">
-		@posterCardContent(entry, persons, showRatings)
-	</a>
-}
+		if entry.PickedByPerson != nil {
+			<span class={ "picker-badge", entry.PickedByPerson.ColorClass() } title={ "Picked by " + entry.PickedByPerson.Name }>
+				{ entry.PickedByPerson.Initial }
+			</span>
+		}
+		@Poster(entry.Movie, "")
 
-templ posterCardContent(entry *model.Entry, persons []*model.Person, showRatings bool) {
-	if entry.PickedByPerson != nil {
-		<span class={ "picker-badge", entry.PickedByPerson.ColorClass() } title={ "Picked by " + entry.PickedByPerson.Name }>
-			{ entry.PickedByPerson.Initial }
-		</span>
-	}
-	@Poster(entry.Movie, "")
-
-	if showRatings {
 		if missing := entry.MissingRaters(persons); len(entry.Ratings) > 0 || len(missing) > 0 {
 			<div class="poster-overlay">
 				for _, rating := range entry.Ratings {
-					<span class={ "rating-badge", rating.RatingColor() } title={ rating.Person.Name + ": " + ui.FormatFloat(rating.Score) }>
+					<span class={ "rating-badge", model.ScoreColorClass(rating.Score) } title={ rating.Person.Name + ": " + ui.FormatFloat(rating.Score) }>
 						{ rating.Person.Initial }
 					</span>
 				}
@@ -58,23 +50,17 @@ templ posterCardContent(entry *model.Entry, persons []*model.Person, showRatings
 				}
 			</div>
 		}
-	}
+	</a>
 }
 
-// DraggablePosterCard renders a draggable movie poster card for reordering
-templ DraggablePosterCard(entry *model.Entry, persons []*model.Person, showRatings bool, isAuthenticated bool) {
-	if isAuthenticated {
-		<div class="draggable-item" data-entry-id={ entry.ID.String() }>
-			<div class="drag-handle" aria-label="Drag to reorder" title="Drag to reorder">
-				<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
-					<path d="M7 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 2zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 14zm6-8a2 2 0 1 0-.001-4.001A2 2 0 0 0 13 6zm0 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 14z"/>
-				</svg>
-			</div>
-			<a href={ templ.SafeURL("/movies/" + entry.ID.String()) } class="poster-card">
-				@posterCardContent(entry, persons, showRatings)
-			</a>
+// DraggablePosterCard adds a reorder handle to the poster.
+templ DraggablePosterCard(entry *model.Entry, persons []*model.Person) {
+	<div class="draggable-item" data-entry-id={ entry.ID.String() }>
+		<div class="drag-handle" aria-label="Drag to reorder" title="Drag to reorder">
+			<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+				<path d="M7 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 2zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 14zm6-8a2 2 0 1 0-.001-4.001A2 2 0 0 0 13 6zm0 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 14z"/>
+			</svg>
 		</div>
-	} else {
-		@PosterCard(entry, persons, showRatings)
-	}
+		@PosterCard(entry, persons)
+	</div>
 }

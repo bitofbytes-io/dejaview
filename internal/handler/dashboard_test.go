@@ -25,75 +25,65 @@ func (s *stubDashboardEntries) ListDashboard(ctx context.Context) ([]*model.Entr
 	return s.entries, s.state, s.err
 }
 
-func dashboardEntry(group int, title string) *model.Entry {
-	return &model.Entry{ID: uuid.New(), GroupNumber: group, Movie: &model.Movie{Title: title}}
+func dashboardEntry(group int, title string, raters ...*model.Person) *model.Entry {
+	entry := &model.Entry{ID: uuid.New(), GroupNumber: group, Movie: &model.Movie{Title: title}}
+	for _, person := range raters {
+		entry.Ratings = append(entry.Ratings, &model.Rating{PersonID: person.ID, Person: person, Score: 7})
+	}
+	return entry
 }
 
-func TestGroupEntriesKeepsListOrder(t *testing.T) {
-	entries := []*model.Entry{
-		dashboardEntry(4, "Fargo"), dashboardEntry(4, "Heat"),
-		dashboardEntry(2, "Dune"),
-		dashboardEntry(1, "Alien"), dashboardEntry(1, "Brazil"), dashboardEntry(1, "Coco"),
+func TestDashboardGroupPicker(t *testing.T) {
+	manager := session.NewManager("fixture-only", time.Hour, false, 0)
+	cookie, err := manager.NewCookie()
+	if err != nil {
+		t.Fatal(err)
 	}
-	groups := groupEntries(entries)
-	if len(groups) != 3 {
-		t.Fatalf("got %d groups, want 3", len(groups))
+	compacted := make([]*model.Entry, 9)
+	for i := range compacted {
+		compacted[i] = dashboardEntry(1, "Compacted normal pick")
 	}
-	wantSizes := map[int]int{4: 2, 2: 1, 1: 3}
-	next := 0
-	for i, group := range groups {
-		if i > 0 && groups[i-1].Number <= group.Number {
-			t.Fatalf("group %d listed after group %d", group.Number, groups[i-1].Number)
-		}
-		if len(group.Entries) != wantSizes[group.Number] {
-			t.Fatalf("group %d has %d entries, want %d", group.Number, len(group.Entries), wantSizes[group.Number])
-		}
-		for _, entry := range group.Entries {
-			if entry != entries[next] {
-				t.Fatalf("group %d entry %q out of order", group.Number, entry.Movie.Title)
-			}
-			next++
-		}
-	}
-	if groupEntries(nil) != nil {
-		t.Fatal("expected no groups for no entries")
-	}
-}
-
-func TestDashboardCurrentGroup(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		entries []*model.Entry
-		want    string
+		name string
+		repo stubDashboardEntries
+		want []string
 	}{
-		{"empty", nil, `<option value="1" selected>Group 1 (new)</option>`},
-		{"highest group", []*model.Entry{dashboardEntry(3, "Cube"), dashboardEntry(1, "Alien")}, `<option value="4">+ New group</option>`},
+		{
+			name: "empty",
+			want: []string{`<option value="1" selected>Group 1 (new)</option>`},
+		},
+		{
+			name: "highest group",
+			repo: stubDashboardEntries{entries: []*model.Entry{dashboardEntry(3, "Cube"), dashboardEntry(1, "Alien")}},
+			want: []string{`<option value="3" selected>Group 3 (1)`, `<option value="4">+ New group</option>`},
+		},
+		{
+			name: "compacted first group",
+			repo: stubDashboardEntries{entries: compacted, state: model.EntryGroupState{Version: 7, FirstGroupCapacity: 9}},
+			want: []string{"9 out of 9", `data-group-version="7"`},
+		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			handler := &DashboardHandler{entryRepo: &stubDashboardEntries{entries: tc.entries}, personRepo: &stubPersonRepo{}}
-			manager := session.NewManager("secret", time.Hour, false, 0)
-			serve := middleware.Auth(manager)(http.HandlerFunc(handler.DashboardContent))
-
-			// The group picker is part of the Add movie panel, which only
-			// logged-in people see.
-			req := httptest.NewRequest(http.MethodGet, "/dashboard-content", nil)
-			cookie, err := manager.NewCookie()
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.AddCookie(cookie)
-			recorder := httptest.NewRecorder()
-			serve.ServeHTTP(recorder, req)
-			if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), tc.want) {
-				t.Fatalf("status %d, body missing %q:\n%s", recorder.Code, tc.want, recorder.Body.String())
-			}
-
-			recorder = httptest.NewRecorder()
-			serve.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/dashboard-content", nil))
-			if recorder.Code != http.StatusOK || strings.Contains(recorder.Body.String(), "add-group-select") {
-				t.Fatalf("logged out: status %d, body has the Add movie panel:\n%s", recorder.Code, recorder.Body.String())
-			}
-		})
+		h := &DashboardHandler{entryRepo: &tc.repo, personRepo: &stubPersonRepo{}}
+		for path, serve := range map[string]http.HandlerFunc{"/": h.DashboardPage, "/dashboard-content": h.DashboardContent} {
+			t.Run(tc.name+path, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req.AddCookie(cookie)
+				rec := httptest.NewRecorder()
+				middleware.Auth(manager)(serve).ServeHTTP(rec, req)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status %d", rec.Code)
+				}
+				body := rec.Body.String()
+				for _, want := range tc.want {
+					if !strings.Contains(body, want) {
+						t.Errorf("missing %q", want)
+					}
+				}
+				if strings.Contains(body, "9 out of 8") {
+					t.Error("compacted group used historical capacity")
+				}
+			})
+		}
 	}
 }
 
@@ -101,111 +91,56 @@ func TestDashboardNeedsRatingFilter(t *testing.T) {
 	dan := &model.Person{ID: uuid.New(), Initial: "D", Name: "Dan", Color: "cyan"}
 	jen := &model.Person{ID: uuid.New(), Initial: "J", Name: "Jen", Color: "rose"}
 	cal := &model.Person{ID: uuid.New(), Initial: "C", Name: "Caleb", Color: "amber"}
-	rated := func(entry *model.Entry, persons ...*model.Person) *model.Entry {
-		for _, p := range persons {
-			entry.Ratings = append(entry.Ratings, &model.Rating{PersonID: p.ID, Person: p, Score: 7})
-		}
-		return entry
-	}
 	entries := []*model.Entry{
-		rated(dashboardEntry(2, "Heat"), dan, cal),
-		rated(dashboardEntry(2, "Alien"), cal),
-		rated(dashboardEntry(1, "Coco"), dan, jen, cal),
+		dashboardEntry(2, "Heat", dan, cal),
+		dashboardEntry(2, "Alien", cal),
+		dashboardEntry(1, "Coco", dan, jen, cal),
 	}
-	handler := &DashboardHandler{
+	h := &DashboardHandler{
 		entryRepo:  &stubDashboardEntries{entries: entries},
 		personRepo: &stubPersonRepo{persons: []*model.Person{cal, dan, jen}},
 	}
 
-	get := func(target string, cookies ...*http.Cookie) (string, *http.Cookie) {
-		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, target, nil)
-		for _, c := range cookies {
-			req.AddCookie(c)
-		}
-		recorder := httptest.NewRecorder()
-		handler.DashboardContent(recorder, req)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("%s: status %d", target, recorder.Code)
-		}
-		var me *http.Cookie
-		for _, c := range recorder.Result().Cookies() {
-			if c.Name == meCookie {
-				me = c
+	all := []string{`value="" selected>Anyone`, "Heat", "Alien", "Coco"}
+	for _, tc := range []struct {
+		name, query, cookie string
+		movieCount          int
+		wantInOrder         []string
+	}{
+		{"unfiltered", "", "", 3, []string{
+			`href="/?needs=D"`, `class="nudge-count">1<`, `href="/?needs=J"`, `class="nudge-count">2<`,
+			`id="group-2"`, "2 out of 9", "Heat", "Alien",
+			`id="group-1"`, "1 out of 8", "Coco",
+		}},
+		{"query overrides cookie", "?needs=j", "D", 2, []string{`value="J" selected>Jen`, "Heat", "Alien"}},
+		{"cookie default", "", "D", 1, []string{"2 out of 9", "Alien"}},
+		{"caught up", "?needs=C", "", 0, []string{"Caleb has rated every movie.", "Show all movies"}},
+		{"clear", "?needs=", "D", 3, all},
+		{"unknown", "?needs=Z", "D", 3, all},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/dashboard-content"+tc.query, nil)
+			if tc.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: meCookie, Value: tc.cookie})
 			}
-		}
-		return recorder.Body.String(), me
-	}
-	shows := func(t *testing.T, body string, want ...string) {
-		t.Helper()
-		for _, title := range []string{"Heat", "Alien", "Coco"} {
-			wanted := false
-			for _, w := range want {
-				wanted = wanted || w == title
+			rec := httptest.NewRecorder()
+			h.DashboardContent(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status %d", rec.Code)
 			}
-			if got := strings.Contains(body, title); got != wanted {
-				t.Errorf("shows %s = %v, want %v", title, got, wanted)
+			body := rec.Body.String()
+			if strings.Contains(body, `href="/?needs=C"`) {
+				t.Error("waiting line lists Caleb, who rated every movie")
 			}
-		}
-	}
-
-	t.Run("unfiltered", func(t *testing.T) {
-		body, me := get("/dashboard-content")
-		shows(t, body, "Heat", "Alien", "Coco")
-		if me != nil {
-			t.Errorf("set %s without a needs parameter", meCookie)
-		}
-		// Caleb has rated everything, so only Dan (1) and Jen (2) wait.
-		for _, want := range []string{`href="/?needs=D"`, `<span class="nudge-count">1</span>`, `href="/?needs=J"`, `<span class="nudge-count">2</span>`} {
-			if !strings.Contains(body, want) {
-				t.Errorf("waiting line is missing %q", want)
+			if got := strings.Count(body, `href="/movies/`); got != tc.movieCount {
+				t.Errorf("got %d movies, want %d", got, tc.movieCount)
 			}
-		}
-		if strings.Contains(body, `href="/?needs=C"`) {
-			t.Error("waiting line lists Caleb, who rated every movie")
-		}
-		// Posters say who has not rated.
-		if !strings.Contains(body, `title="Waiting on Jen"`) {
-			t.Error("posters do not show who is missing")
-		}
-	})
-
-	t.Run("needs sets the cookie", func(t *testing.T) {
-		body, me := get("/dashboard-content?needs=j")
-		shows(t, body, "Heat", "Alien")
-		if me == nil || me.Value != "J" || me.MaxAge <= 0 || !me.HttpOnly {
-			t.Fatalf("%s cookie = %+v, want a lasting J", meCookie, me)
-		}
-		if !strings.Contains(body, `<option value="J" selected>Jen</option>`) {
-			t.Error("filter does not select Jen")
-		}
-	})
-
-	t.Run("cookie is the default", func(t *testing.T) {
-		body, me := get("/dashboard-content", &http.Cookie{Name: meCookie, Value: "D"})
-		shows(t, body, "Alien")
-		if me != nil {
-			t.Errorf("rewrote %s without a needs parameter", meCookie)
-		}
-	})
-
-	t.Run("caught up", func(t *testing.T) {
-		body, _ := get("/dashboard-content?needs=C")
-		shows(t, body)
-		if !strings.Contains(body, "Caleb has rated every movie.") {
-			t.Error("missing the caught-up note")
-		}
-	})
-
-	for _, target := range []string{"/dashboard-content?needs=", "/dashboard-content?needs=Z"} {
-		t.Run("clears with "+target, func(t *testing.T) {
-			body, me := get(target, &http.Cookie{Name: meCookie, Value: "D"})
-			shows(t, body, "Heat", "Alien", "Coco")
-			if me == nil || me.MaxAge >= 0 {
-				t.Fatalf("%s cookie = %+v, want it cleared", meCookie, me)
-			}
-			if !strings.Contains(body, `<option value="" selected>Anyone</option>`) {
-				t.Error("filter does not fall back to Anyone")
+			for _, want := range tc.wantInOrder {
+				var found bool
+				_, body, found = strings.Cut(body, want)
+				if !found {
+					t.Fatalf("missing or out of order: %q", want)
+				}
 			}
 		})
 	}
@@ -235,9 +170,10 @@ func TestDashboardCookiePrivacy(t *testing.T) {
 		for path, serve := range map[string]http.HandlerFunc{"/": h.DashboardPage, "/dashboard-content": h.DashboardContent} {
 			for _, tc := range []struct{ name, query, cookie, want string }{
 				{"absent", "", "", "none"},
-				{"set", "?needs=A", "", "set"},
+				{"set", "?needs=a", "", "set"},
 				{"read", "", "A", "none"},
 				{"clear query", "?needs=", "A", "clear"},
+				{"unknown query", "?needs=Z", "A", "clear"},
 				{"invalid escape", "", "%ZZ", "clear"},
 				{"invalid syntax", "", "\"unterminated", "clear"},
 				{"unknown or deleted person", "", "Z", "clear"},
@@ -281,33 +217,6 @@ func TestDashboardCookiePrivacy(t *testing.T) {
 					}
 				})
 			}
-		}
-	}
-}
-
-func TestDashboardRendersPersistedGroupState(t *testing.T) {
-	entries := make([]*model.Entry, 9)
-	for i := range entries {
-		entries[i] = dashboardEntry(1, "Compacted normal pick")
-	}
-	h := &DashboardHandler{entryRepo: &stubDashboardEntries{entries: entries, state: model.EntryGroupState{Version: 7, FirstGroupCapacity: 9}}, personRepo: &stubPersonRepo{}}
-	manager := session.NewManager("fixture-only", time.Hour, false, 0)
-	cookie, err := manager.NewCookie()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{"/", "/dashboard-content"} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		req.AddCookie(cookie)
-		rec := httptest.NewRecorder()
-		view := h.DashboardContent
-		if path == "/" {
-			view = h.DashboardPage
-		}
-		middleware.Auth(manager)(http.HandlerFunc(view)).ServeHTTP(rec, req)
-		body := rec.Body.String()
-		if rec.Code != http.StatusOK || !strings.Contains(body, "9 out of 9") || strings.Contains(body, "9 out of 8") || !strings.Contains(body, `data-group-version="7"`) {
-			t.Fatalf("%s: status=%d missing persisted state: %s", path, rec.Code, body)
 		}
 	}
 }

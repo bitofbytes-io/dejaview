@@ -5,11 +5,10 @@ import (
 
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/ui"
-	"github.com/google/uuid"
 )
 
 // RatingInputSimple renders an editable rating input without form wrapper
-templ RatingInputSimple(entryID uuid.UUID, person *model.Person, currentScore *float64) {
+templ RatingInputSimple(person *model.Person, currentScore *float64) {
 	{{ value := "" }}
 	if currentScore != nil {
 		{{ value = ui.FormatFloat(*currentScore) }}
@@ -56,7 +55,7 @@ templ PersonRatingRowSimple(entry *model.Entry, person *model.Person, editable b
 			<span class="truncate">{ person.Name }</span>
 		</span>
 		if editable {
-			@RatingInputSimple(entry.ID, person, entry.ScoreBy(person.ID))
+			@RatingInputSimple(person, entry.ScoreBy(person.ID))
 		} else {
 			@RatingScore(entry.ScoreBy(person.ID))
 		}
