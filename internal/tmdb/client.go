@@ -52,23 +52,16 @@ func (c *Client) WithMetrics(m *metrics.Metrics) *Client {
 
 // SearchResult represents a movie search result from TMDB
 type SearchResult struct {
-	ID           int     `json:"id"`
-	Title        string  `json:"title"`
-	Overview     string  `json:"overview"`
-	ReleaseDate  string  `json:"release_date"`
-	PosterPath   *string `json:"poster_path"`
-	VoteAverage  float64 `json:"vote_average"`
-	VoteCount    int     `json:"vote_count"`
-	Popularity   float64 `json:"popularity"`
-	OriginalLang string  `json:"original_language"`
+	ID          int     `json:"id"`
+	Title       string  `json:"title"`
+	Overview    string  `json:"overview"`
+	ReleaseDate string  `json:"release_date"`
+	PosterPath  *string `json:"poster_path"`
 }
 
 // SearchResponse represents the response from TMDB search API
 type SearchResponse struct {
-	Page         int            `json:"page"`
-	Results      []SearchResult `json:"results"`
-	TotalPages   int            `json:"total_pages"`
-	TotalResults int            `json:"total_results"`
+	Results []SearchResult `json:"results"`
 }
 
 // MovieDetails represents detailed movie information from TMDB
@@ -114,69 +107,56 @@ func (c *Client) Search(ctx context.Context, query string) (*SearchResponse, err
 	params := url.Values{"query": {query}, "include_adult": {"false"}}
 	endpoint := baseURL + "/search/movie?" + params.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", c.credentialSafeError(err))
-	}
-
-	req.Header.Set("Authorization", "Bearer "+c.readAccessToken)
-	resultLabel := "failure"
-	defer func() { c.metrics.TMDBLookup("search", resultLabel) }()
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("execute request: %w", c.credentialSafeError(err))
-	}
-	// Closing the read-only response must not replace a decode or API error.
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("TMDB API error: %d - %s", resp.StatusCode, c.errorBody(resp.Body))
-	}
-
 	var result SearchResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decode response: %w", c.credentialSafeError(err))
+	if _, err := c.get(ctx, "search", endpoint, &result); err != nil {
+		return nil, err
 	}
-
-	resultLabel = "success"
 	return &result, nil
 }
 
-// GetMovie fetches detailed movie information by TMDB ID
+// GetMovie fetches detailed movie information by TMDB ID, or nil if not found.
 func (c *Client) GetMovie(ctx context.Context, tmdbID int) (*MovieDetails, error) {
 	endpoint := fmt.Sprintf("%s/movie/%d", baseURL, tmdbID)
+	var result MovieDetails
+	found, err := c.get(ctx, "movie", endpoint, &result)
+	if err != nil || !found {
+		return nil, err
+	}
+	return &result, nil
+}
 
+// get reports false without an error only for a missing movie.
+func (c *Client) get(ctx context.Context, operation, endpoint string, result any) (bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, fmt.Errorf("create request: %w", c.credentialSafeError(err))
+		return false, fmt.Errorf("create request: %w", c.credentialSafeError(err))
 	}
 
 	req.Header.Set("Authorization", "Bearer "+c.readAccessToken)
 	resultLabel := "failure"
-	defer func() { c.metrics.TMDBLookup("movie", resultLabel) }()
+	defer func() { c.metrics.TMDBLookup(operation, resultLabel) }()
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("execute request: %w", c.credentialSafeError(err))
+		return false, fmt.Errorf("execute request: %w", c.credentialSafeError(err))
 	}
 	// Closing the read-only response must not replace a decode or API error.
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode == http.StatusNotFound {
+	if operation == "movie" && resp.StatusCode == http.StatusNotFound {
 		resultLabel = "not_found"
-		return nil, nil
+		return false, nil
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("TMDB API error: %d - %s", resp.StatusCode, c.errorBody(resp.Body))
+		return false, fmt.Errorf("TMDB API error: %d - %s", resp.StatusCode, c.errorBody(resp.Body))
 	}
 
-	var result MovieDetails
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decode response: %w", c.credentialSafeError(err))
+	if err := json.NewDecoder(resp.Body).Decode(result); err != nil {
+		return false, fmt.Errorf("decode response: %w", c.credentialSafeError(err))
 	}
 
 	resultLabel = "success"
-	return &result, nil
+	return true, nil
 }
 
 // net/http can include an upstream Location header in an error before invoking
@@ -221,12 +201,6 @@ func (c *Client) errorBody(r io.Reader) string {
 		diagnostic += " [truncated]"
 	}
 	return diagnostic
-}
-
-// PosterURL constructs the full URL for a poster image
-// Size options: w92, w154, w185, w342, w500, w780, original
-func (c *Client) PosterURL(path string, size string) string {
-	return ImageURL(path, size)
 }
 
 // ImageURL constructs the full URL for a TMDB image path, or "" for an empty

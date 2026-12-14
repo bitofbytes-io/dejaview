@@ -24,9 +24,10 @@ templ SearchResults(results []tmdb.SearchResult) {
 templ SearchResultCard(result tmdb.SearchResult) {
 	<div class="search-result">
 		if result.PosterPath != nil && *result.PosterPath != "" {
+			{{ poster := tmdb.ImageURL(*result.PosterPath, "w154") }}
 			<img
-				src={ "https://image.tmdb.org/t/p/w154" + *result.PosterPath }
-				srcset={ "https://image.tmdb.org/t/p/w92" + *result.PosterPath + " 92w, https://image.tmdb.org/t/p/w154" + *result.PosterPath + " 154w" }
+				src={ poster }
+				srcset={ tmdb.ImageURL(*result.PosterPath, "w92") + " 92w, " + poster + " 154w" }
 				sizes="(min-width: 40rem) 80px, 64px"
 				alt={ result.Title }
 				class="search-poster"

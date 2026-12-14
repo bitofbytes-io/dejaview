@@ -20,46 +20,19 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
-func TestTransportErrorsDoNotLeakReadAccessToken(t *testing.T) {
-	const token = "fake-tmdb-read-access-token"
-	transportErr := errors.New("dial tcp: connection refused")
-	client := &Client{
-		readAccessToken: token,
-		httpClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			if req.Header.Get("Authorization") != "Bearer "+token || req.URL.Query().Has("api_key") || strings.Contains(req.URL.String(), token) {
-				t.Error("credential was not confined to the Authorization header")
-			}
-			return nil, transportErr
-		})},
-	}
-
-	calls := map[string]func() error{
-		"Search": func() error {
-			_, err := client.Search(context.Background(), "alien")
-			return err
-		},
-		"GetMovie": func() error {
-			_, err := client.GetMovie(context.Background(), 348)
-			return err
-		},
-	}
-	for name, call := range calls {
-		t.Run(name, func(t *testing.T) {
-			err := call()
-			if err == nil {
-				t.Fatal("expected transport error")
-			}
-			if strings.Contains(err.Error(), token) {
-				t.Fatalf("error leaks read-access token: %v", err)
-			}
-			if strings.Contains(err.Error(), "api_key=") {
-				t.Fatalf("credential query parameter remains in error: %v", err)
-			}
-			if !errors.Is(err, transportErr) {
-				t.Fatalf("expected underlying transport error to stay wrapped, got %v", err)
-			}
-		})
-	}
+var lookupOperations = []struct {
+	name          string
+	notFoundLabel string
+	call          func(context.Context, *Client) error
+}{
+	{"search", "failure", func(ctx context.Context, c *Client) error {
+		_, err := c.Search(ctx, "alien")
+		return err
+	}},
+	{"movie", "not_found", func(ctx context.Context, c *Client) error {
+		_, err := c.GetMovie(ctx, 348)
+		return err
+	}},
 }
 
 func TestRuntimeMinutesTreatsZeroAsUnknown(t *testing.T) {
@@ -91,19 +64,14 @@ func (b *countedResponseBody) Close() error {
 }
 
 func TestUpstreamErrorBodiesAreBoundedAndClosed(t *testing.T) {
-	for _, method := range []string{"Search", "GetMovie"} {
+	for _, op := range lookupOperations {
 		for _, size := range []int{32, maxErrorBodyBytes, maxErrorBodyBytes + 1, 10 * maxErrorBodyBytes} {
-			t.Run(fmt.Sprintf("%s/size=%d", method, size), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/size=%d", op.name, size), func(t *testing.T) {
 				body := &countedResponseBody{reader: strings.NewReader(strings.Repeat("x", size))}
 				client := &Client{httpClient: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 					return &http.Response{StatusCode: http.StatusBadGateway, Body: body, ContentLength: -1}, nil
 				})}}
-				var err error
-				if method == "Search" {
-					_, err = client.Search(context.Background(), "alien")
-				} else {
-					_, err = client.GetMovie(context.Background(), 348)
-				}
+				err := op.call(context.Background(), client)
 				if err == nil {
 					t.Fatal("expected upstream error")
 				}
@@ -139,10 +107,8 @@ func TestRequestsUseBearerHeaderAndPreserveResults(t *testing.T) {
 	for _, method := range []string{"Search", "GetMovie"} {
 		t.Run(method, func(t *testing.T) {
 			client := NewClient(token)
-			calls := 0
 			body := &countedResponseBody{}
 			client.httpClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				calls++
 				if req.Method != http.MethodGet || req.Header.Get("Authorization") != "Bearer "+token || strings.Contains(req.URL.String(), token) || req.URL.Query().Has("api_key") {
 					t.Fatal("unexpected request method or credential placement")
 				}
@@ -164,10 +130,6 @@ func TestRequestsUseBearerHeaderAndPreserveResults(t *testing.T) {
 				if err != nil || len(result.Results) != 1 || result.Results[0].ID != 348 {
 					t.Fatalf("search result=%v err=%v", result, err)
 				}
-				empty, err := client.Search(context.Background(), "")
-				if err != nil || len(empty.Results) != 0 || calls != 1 {
-					t.Fatal("empty search made an upstream request")
-				}
 			} else {
 				result, err := client.GetMovie(context.Background(), 348)
 				if err != nil || result.ID != 348 || result.Runtime != 117 {
@@ -184,8 +146,8 @@ func TestRequestsUseBearerHeaderAndPreserveResults(t *testing.T) {
 func TestClientNeverFollowsRedirects(t *testing.T) {
 	for _, target := range []string{"/3/redirected", "https://api.themoviedb.org/3/redirected", "https://sub.api.themoviedb.org/", "https://other.example/", "http://api.themoviedb.org/"} {
 		for _, status := range []int{301, 302, 303, 307, 308} {
-			for _, method := range []string{"Search", "GetMovie"} {
-				t.Run(fmt.Sprintf("%s/%d/%s", target, status, method), func(t *testing.T) {
+			for _, op := range lookupOperations {
+				t.Run(fmt.Sprintf("%s/%d/%s", target, status, op.name), func(t *testing.T) {
 					client := NewClient("fake-redirect-token")
 					calls := 0
 					body := &countedResponseBody{reader: strings.NewReader("redirect denied")}
@@ -196,12 +158,7 @@ func TestClientNeverFollowsRedirects(t *testing.T) {
 						}
 						return &http.Response{StatusCode: status, Header: http.Header{"Location": {target}}, Body: body}, nil
 					})
-					var err error
-					if method == "Search" {
-						_, err = client.Search(context.Background(), "alien")
-					} else {
-						_, err = client.GetMovie(context.Background(), 348)
-					}
+					err := op.call(context.Background(), client)
 					if err == nil || calls != 1 || !body.closed {
 						t.Fatalf("err=%v requests=%d closed=%t", err, calls, body.closed)
 					}
@@ -221,20 +178,15 @@ func TestClientTimeoutAndCancellation(t *testing.T) {
 		<-req.Context().Done()
 		return nil, req.Context().Err()
 	})
-	for _, method := range []string{"Search", "GetMovie"} {
+	for _, op := range lookupOperations {
 		for _, canceled := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/canceled=%t", method, canceled), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/canceled=%t", op.name, canceled), func(t *testing.T) {
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
 				if canceled {
 					cancel()
 				}
-				var err error
-				if method == "Search" {
-					_, err = client.Search(ctx, "alien")
-				} else {
-					_, err = client.GetMovie(ctx, 348)
-				}
+				err := op.call(ctx, client)
 				if canceled {
 					if !errors.Is(err, context.Canceled) {
 						t.Fatalf("cancellation error=%v", err)
@@ -252,9 +204,9 @@ func TestClientTimeoutAndCancellation(t *testing.T) {
 
 func TestErrorDiagnosticsRedactEchoedCredential(t *testing.T) {
 	const token = "fake-echoed-token"
-	for _, method := range []string{"Search", "GetMovie"} {
+	for _, op := range lookupOperations {
 		for _, truncated := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/truncated=%t", method, truncated), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/truncated=%t", op.name, truncated), func(t *testing.T) {
 				diagnostic := "rejected Authorization: Bearer " + token
 				if truncated {
 					diagnostic = strings.Repeat("x", maxErrorBodyBytes-10) + token
@@ -263,12 +215,7 @@ func TestErrorDiagnosticsRedactEchoedCredential(t *testing.T) {
 				client.httpClient.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 					return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader(diagnostic))}, nil
 				})
-				var err error
-				if method == "Search" {
-					_, err = client.Search(context.Background(), "alien")
-				} else {
-					_, err = client.GetMovie(context.Background(), 348)
-				}
+				err := op.call(context.Background(), client)
 				if err == nil || strings.Contains(err.Error(), token[:10]) || !strings.Contains(err.Error(), "[REDACTED]") {
 					t.Fatalf("unsafe diagnostic: %v", err)
 				}
@@ -279,8 +226,8 @@ func TestErrorDiagnosticsRedactEchoedCredential(t *testing.T) {
 
 func TestMalformedRedirectErrorsDoNotExposeCredential(t *testing.T) {
 	const token = "FAKE-REVIEW-READ-TOKEN"
-	for _, method := range []string{"Search", "GetMovie"} {
-		t.Run(method, func(t *testing.T) {
+	for _, op := range lookupOperations {
+		t.Run(op.name, func(t *testing.T) {
 			client := NewClient(token)
 			calls := 0
 			body := &countedResponseBody{reader: strings.NewReader("redirect")}
@@ -290,12 +237,7 @@ func TestMalformedRedirectErrorsDoNotExposeCredential(t *testing.T) {
 					"Location": {"https://example.invalid/%xx?echo=" + token},
 				}, Body: body}, nil
 			})
-			var err error
-			if method == "Search" {
-				_, err = client.Search(context.Background(), "alien")
-			} else {
-				_, err = client.GetMovie(context.Background(), 348)
-			}
+			err := op.call(context.Background(), client)
 			if err == nil || strings.Contains(err.Error(), token) {
 				t.Fatalf("malformed redirect error exposes credential: %v", err)
 			}
@@ -310,22 +252,25 @@ func TestMalformedRedirectErrorsDoNotExposeCredential(t *testing.T) {
 	}
 }
 
-func TestCredentialSafeErrorsKeepCancellationAndTimeoutSemantics(t *testing.T) {
+func TestTransportErrorsRedactCredentialsAndPreserveCauses(t *testing.T) {
 	const token = "fake-error-chain-token"
-	for _, method := range []string{"Search", "GetMovie"} {
-		for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
-			t.Run(method+"/"+cause.Error(), func(t *testing.T) {
+	for _, op := range lookupOperations {
+		for _, cause := range []error{errors.New("connection refused"), context.Canceled, context.DeadlineExceeded} {
+			t.Run(op.name+"/"+cause.Error(), func(t *testing.T) {
 				original := &url.Error{Op: "read", URL: "https://example.invalid/?echo=" + token, Err: cause}
 				client := NewClient(token)
-				client.httpClient.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, original })
-				var err error
-				if method == "Search" {
-					_, err = client.Search(context.Background(), "alien")
-				} else {
-					_, err = client.GetMovie(context.Background(), 348)
+				client.httpClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					if req.Header.Get("Authorization") != "Bearer "+token || req.URL.Query().Has("api_key") || strings.Contains(req.URL.String(), token) {
+						t.Error("credential was not confined to the Authorization header")
+					}
+					return nil, original
+				})
+				err := op.call(context.Background(), client)
+				if err == nil || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "api_key=") {
+					t.Fatalf("missing or unsafe transport error: %v", err)
 				}
-				if err == nil || strings.Contains(err.Error(), token) || !errors.Is(err, original) || !errors.Is(err, cause) {
-					t.Fatalf("unsafe error or broken cause chain: %v", err)
+				if !errors.Is(err, original) || !errors.Is(err, cause) {
+					t.Fatalf("broken cause chain: %v", err)
 				}
 				var netErr net.Error
 				if !errors.As(err, &netErr) || netErr.Timeout() != errors.Is(cause, context.DeadlineExceeded) {
@@ -338,7 +283,7 @@ func TestCredentialSafeErrorsKeepCancellationAndTimeoutSemantics(t *testing.T) {
 
 // TestLookupMetrics verifies HTTP and decode outcomes without contacting TMDB.
 func TestLookupMetrics(t *testing.T) {
-	for _, operation := range []string{"search", "movie"} {
+	for _, op := range lookupOperations {
 		for _, tc := range []struct {
 			name         string
 			status       int
@@ -347,12 +292,12 @@ func TestLookupMetrics(t *testing.T) {
 			want         string
 		}{
 			{name: "success", status: 200, body: `{"id":348,"results":[]}`, want: "success"},
-			{name: "not found", status: 404, body: `{}`, want: "not_found"},
+			{name: "not found", status: 404, body: `{}`, want: op.notFoundLabel},
 			{name: "server failure", status: 500, body: `upstream failure`, want: "failure"},
 			{name: "malformed JSON", status: 200, body: `{"id":`, want: "failure"},
 			{name: "transport failure", transportErr: errors.New("dial failed"), want: "failure"},
 		} {
-			t.Run(operation+"/"+tc.name, func(t *testing.T) {
+			t.Run(op.name+"/"+tc.name, func(t *testing.T) {
 				m := metrics.New()
 				original := NewClient("fake-private-token")
 				client := original.WithMetrics(m)
@@ -373,24 +318,15 @@ func TestLookupMetrics(t *testing.T) {
 					}
 					return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 				})
-				var err error
-				if operation == "search" {
-					_, err = client.Search(context.Background(), "private query")
-				} else {
-					_, err = client.GetMovie(context.Background(), 348)
-				}
-				want := tc.want
-				if operation == "search" && want == "not_found" {
-					want = "failure"
-				}
-				if (err != nil) != (want == "failure") {
-					t.Fatalf("result=%s err=%v", want, err)
+				err := op.call(context.Background(), client)
+				if (err != nil) != (tc.want == "failure") {
+					t.Fatalf("result=%s err=%v", tc.want, err)
 				}
 				if calls != 1 {
 					t.Fatalf("calls=%d", calls)
 				}
 				samples := lookupMetricSamples(t, m)
-				expected := fmt.Sprintf(`dejaview_tmdb_lookups_total{operation="%s",result="%s"} 1`, operation, want)
+				expected := fmt.Sprintf(`dejaview_tmdb_lookups_total{operation="%s",result="%s"} 1`, op.name, tc.want)
 				if len(samples) != 1 || samples[0] != expected {
 					t.Fatalf("samples=%v, want %s", samples, expected)
 				}

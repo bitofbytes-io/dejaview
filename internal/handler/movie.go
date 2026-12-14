@@ -45,7 +45,6 @@ type movieEntryRepository interface {
 type tmdbClient interface {
 	Search(ctx context.Context, query string) (*tmdb.SearchResponse, error)
 	GetMovie(ctx context.Context, tmdbID int) (*tmdb.MovieDetails, error)
-	PosterURL(path string, size string) string
 }
 
 // NewMovieHandler creates a new MovieHandler
@@ -235,7 +234,7 @@ func (h *MovieHandler) fetchAndStoreMovie(ctx context.Context, w http.ResponseWr
 
 	var posterURL *string
 	if details.PosterPath != nil {
-		url := h.tmdbClient.PosterURL(*details.PosterPath, "w500")
+		url := tmdb.ImageURL(*details.PosterPath, "w500")
 		posterURL = &url
 	}
 
