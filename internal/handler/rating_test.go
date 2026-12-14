@@ -180,10 +180,9 @@ func TestSaveRatings_InvalidForm(t *testing.T) {
 	}
 }
 
-func TestSaveRatings_UpsertAndDelete(t *testing.T) {
+func TestSaveRatings_OnlyWritesEditedRatings(t *testing.T) {
 	entryID := uuid.New()
 	existingPersonID := uuid.New()
-	validPersonID := uuid.New()
 
 	ratingRepo := &stubRatingRepo{}
 	entryRepo := &stubEntryRepo{
@@ -209,8 +208,14 @@ func TestSaveRatings_UpsertAndDelete(t *testing.T) {
 	}
 
 	form := url.Values{}
-	form.Set("rating["+existingPersonID.String()+"]", "")
-	form.Set("rating["+validPersonID.String()+"]", "8.5")
+	setRating := func(id uuid.UUID, original, value string) {
+		form.Set("original["+id.String()+"]", original)
+		form.Set("rating["+id.String()+"]", value)
+	}
+	setRating(existingPersonID, "7.0", "")
+	setRating(uuid.New(), "", "8.5")
+	setRating(uuid.New(), "6.0", "6")
+	setRating(uuid.New(), "", "")
 
 	req := httptest.NewRequest(http.MethodPost, "/entries/"+entryID.String()+"/ratings", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
