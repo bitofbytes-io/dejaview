@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -81,20 +83,6 @@ func ratingTestPoolWithParams(t *testing.T, params map[string]string) *pgxpool.P
 	return pool
 }
 
-type storedRating struct {
-	PersonID uuid.UUID
-	Score    float64
-}
-
-// entryRatings reads an entry's stored ratings straight from the table.
-func entryRatings(ctx context.Context, pool *pgxpool.Pool, entryID uuid.UUID) ([]storedRating, error) {
-	rows, err := pool.Query(ctx, `SELECT person_id, score FROM ratings WHERE entry_id = $1`, entryID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[storedRating])
-}
-
 func TestSaveBatchPostgres(t *testing.T) {
 	pool := ratingTestPool(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -115,50 +103,68 @@ func TestSaveBatchPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	score := func(value float64) *float64 { return &value }
-	if err := repo.SaveBatch(ctx, entryID, []model.RatingChange{{PersonID: people[0], Score: score(3)}, {PersonID: people[1], Score: score(4)}, {PersonID: people[2], Score: score(5)}}); err != nil {
+	assertRatings := func(want map[uuid.UUID]float64) {
+		t.Helper()
+		rows, err := pool.Query(ctx, `SELECT person_id, score FROM ratings WHERE entry_id = $1`, entryID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[uuid.UUID]float64)
+		var person uuid.UUID
+		var score float64
+		_, err = pgx.ForEachRow(rows, []any{&person, &score}, func() error {
+			got[person] = score
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !maps.Equal(got, want) {
+			t.Fatalf("ratings %v, want %v", got, want)
+		}
+	}
+	original := map[uuid.UUID]float64{people[0]: 3, people[1]: 4, people[2]: 5}
+	if err := repo.SaveBatch(ctx, entryID, []model.RatingChange{
+		{PersonID: people[0], Score: new(3.0)},
+		{PersonID: people[1], Score: new(4.0)},
+		{PersonID: people[2], Score: new(5.0)},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	// The missing person fails after an update and a delete; both must roll back.
-	err = repo.SaveBatch(ctx, entryID, []model.RatingChange{{PersonID: people[0], Score: score(9)}, {PersonID: people[1]}, {PersonID: uuid.New(), Score: score(7)}})
-	if !errors.Is(err, ErrPersonNotFound) {
-		t.Fatalf("expected ErrPersonNotFound, got %v", err)
+
+	// All people pass the upfront check. Only the third statement fails,
+	// so PostgreSQL must roll back both the update and the delete.
+	err = repo.SaveBatch(ctx, entryID, []model.RatingChange{
+		{PersonID: people[0], Score: new(9.0)},
+		{PersonID: people[1]},
+		{PersonID: people[2], Score: new(11.0)},
+	})
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "ratings_score_check" {
+		t.Fatalf("expected a rating score constraint violation, got %v", err)
 	}
-	// Clearing an unknown person's rating is rejected too, with the batch rolled back.
-	err = repo.SaveBatch(ctx, entryID, []model.RatingChange{{PersonID: people[0], Score: score(9)}, {PersonID: uuid.New()}})
-	if !errors.Is(err, ErrPersonNotFound) {
-		t.Fatalf("expected ErrPersonNotFound clearing an unknown person, got %v", err)
+	assertRatings(original)
+
+	for _, score := range []*float64{new(7.0), nil} {
+		err = repo.SaveBatch(ctx, entryID, []model.RatingChange{
+			{PersonID: people[0], Score: new(9.0)},
+			{PersonID: uuid.New(), Score: score},
+		})
+		if !errors.Is(err, ErrPersonNotFound) {
+			t.Fatalf("expected ErrPersonNotFound, got %v", err)
+		}
 	}
-	if err := repo.SaveBatch(ctx, uuid.New(), []model.RatingChange{{PersonID: people[0], Score: score(7)}}); !errors.Is(err, ErrEntryNotFound) {
+	if err := repo.SaveBatch(ctx, uuid.New(), []model.RatingChange{{PersonID: people[0], Score: new(7.0)}}); !errors.Is(err, ErrEntryNotFound) {
 		t.Fatalf("expected ErrEntryNotFound for a missing entry, got %v", err)
 	}
-	ratings, err := entryRatings(ctx, pool, entryID)
-	if err != nil {
+	assertRatings(original)
+
+	if err := repo.SaveBatch(ctx, entryID, []model.RatingChange{
+		{PersonID: people[0], Score: new(0.0)},
+		{PersonID: people[1]},
+		{PersonID: people[3], Score: new(10.0)},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(ratings) != 3 {
-		t.Fatalf("rollback retained %d ratings, want 3", len(ratings))
-	}
-	for _, rating := range ratings {
-		if rating.PersonID == people[0] && rating.Score != 3 {
-			t.Fatalf("update survived rollback: %v", rating.Score)
-		}
-	}
-	if err := repo.SaveBatch(ctx, entryID, []model.RatingChange{{PersonID: people[0], Score: score(0)}, {PersonID: people[1]}, {PersonID: people[3], Score: score(10)}}); err != nil {
-		t.Fatal(err)
-	}
-	ratings, err = entryRatings(ctx, pool, entryID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expected := map[uuid.UUID]float64{people[0]: 0, people[2]: 5, people[3]: 10}
-	if len(ratings) != len(expected) {
-		t.Fatalf("got %d ratings", len(ratings))
-	}
-	for _, rating := range ratings {
-		want, ok := expected[rating.PersonID]
-		if !ok || rating.Score != want {
-			t.Fatalf("unexpected rating: %+v", rating)
-		}
-	}
+	assertRatings(map[uuid.UUID]float64{people[0]: 0, people[2]: 5, people[3]: 10})
 }
