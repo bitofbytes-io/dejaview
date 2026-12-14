@@ -108,7 +108,7 @@ func TestSaveRatings(t *testing.T) {
 		{"missing entry", id, form.Encode(), nil, http.StatusNotFound, nil, ""},
 		{"missing after refetch", id, "", []*model.Entry{entryWithScore(5)}, http.StatusNotFound, nil, ""},
 		{"untouched ratings", id, untouched, []*model.Entry{entryWithScore(5), entryWithScore(5)}, http.StatusOK, nil, "5.0"},
-		{"only edited ratings", id, form.Encode(), []*model.Entry{entryWithScore(5), entryWithScore(7.5)}, http.StatusOK, []ratingBatch{{entryID, edits}}, "7.5"},
+		{"only edited ratings", id, form.Encode(), []*model.Entry{entryWithScore(5), entryWithScore(9.5)}, http.StatusOK, []ratingBatch{{entryID, edits}}, "9.5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ratings := &stubRatingRepo{}
