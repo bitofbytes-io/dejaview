@@ -31,24 +31,26 @@ func TestSearchTMDBRejectsOverlongQuery(t *testing.T) {
 }
 
 type stubMovieRepo struct {
-	existing    *model.Movie
+	existing    uuid.UUID
+	createdID   uuid.UUID
 	getErr      error
 	createErr   error
 	created     []model.CreateMovieInput
 	getByTMDBID []int
 }
 
-func (s *stubMovieRepo) GetByTMDBId(ctx context.Context, tmdbID int) (*model.Movie, error) {
+func (s *stubMovieRepo) LookupIDByTMDBID(ctx context.Context, tmdbID int) (uuid.UUID, bool, error) {
 	s.getByTMDBID = append(s.getByTMDBID, tmdbID)
-	return s.existing, s.getErr
+	return s.existing, s.existing != uuid.Nil, s.getErr
 }
 
-func (s *stubMovieRepo) Create(ctx context.Context, input model.CreateMovieInput) (*model.Movie, error) {
+func (s *stubMovieRepo) Create(ctx context.Context, input model.CreateMovieInput) (uuid.UUID, error) {
 	s.created = append(s.created, input)
 	if s.createErr != nil {
-		return nil, s.createErr
+		return uuid.Nil, s.createErr
 	}
-	return &model.Movie{ID: uuid.New(), Title: input.Title, TMDBId: input.TMDBId}, nil
+	s.createdID = uuid.New()
+	return s.createdID, nil
 }
 
 type stubMovieEntryRepo struct {
@@ -127,7 +129,7 @@ func postAddFromTMDB(handler *MovieHandler, form url.Values) *httptest.ResponseR
 func TestAddFromTMDBCreatesMovieAndEntry(t *testing.T) {
 	poster := "/alien.jpg"
 	movies := &stubMovieRepo{}
-	entries := &stubMovieEntryRepo{}
+	entries := &stubMovieEntryRepo{state: model.EntryGroupState{Version: 7}}
 	client := &stubTMDBClient{details: &tmdb.MovieDetails{ID: 348, Title: "Alien", ReleaseDate: "1979-05-25", PosterPath: &poster, Runtime: 117}}
 	handler := &MovieHandler{movieRepo: movies, entryRepo: entries, tmdbClient: client}
 
@@ -146,11 +148,9 @@ func TestAddFromTMDBCreatesMovieAndEntry(t *testing.T) {
 		created.RuntimeMinutes == nil || *created.RuntimeMinutes != 117 {
 		t.Fatalf("unexpected movie input: %+v", created)
 	}
-	if len(entries.created) != 1 || entries.created[0].GroupNumber != 4 {
-		t.Fatalf("expected entry in group 4, got %+v", entries.created)
-	}
-	if !strings.Contains(recorder.Header().Get("HX-Trigger"), "Movie added!") {
-		t.Fatalf("missing success trigger: %q", recorder.Header().Get("HX-Trigger"))
+	if len(entries.created) != 1 || entries.created[0].MovieID != movies.createdID || entries.created[0].GroupNumber != 4 ||
+		entries.created[0].GroupVersion == nil || *entries.created[0].GroupVersion != 7 {
+		t.Fatalf("unexpected entry input: %+v", entries.created)
 	}
 }
 
@@ -170,7 +170,7 @@ func TestAddFromTMDBStoresZeroRuntimeAsUnknown(t *testing.T) {
 }
 
 func TestAddFromTMDBReusesExistingMovie(t *testing.T) {
-	existing := &model.Movie{ID: uuid.New(), Title: "Alien"}
+	existing := uuid.New()
 	movies := &stubMovieRepo{existing: existing}
 	entries := &stubMovieEntryRepo{}
 	client := &stubTMDBClient{}
@@ -184,89 +184,34 @@ func TestAddFromTMDBReusesExistingMovie(t *testing.T) {
 	if client.getCalls != 0 || len(movies.created) != 0 {
 		t.Fatalf("expected no TMDB fetch or movie create, got fetches=%d creates=%d", client.getCalls, len(movies.created))
 	}
-	if len(entries.created) != 1 || entries.created[0].MovieID != existing.ID || entries.created[0].GroupNumber != 2 {
+	if len(entries.created) != 1 || entries.created[0].MovieID != existing || entries.created[0].GroupNumber != 2 {
 		t.Fatalf("unexpected entry input: %+v", entries.created)
 	}
 }
 
-func TestAddFromTMDBDuplicateEntryShowsAlreadyInGroup(t *testing.T) {
-	existing := &model.Movie{ID: uuid.New()}
-	entries := &stubMovieEntryRepo{createErr: repository.ErrEntryExistsInGroup}
-	handler := &MovieHandler{movieRepo: &stubMovieRepo{existing: existing}, entryRepo: entries, tmdbClient: &stubTMDBClient{}}
+const invalidGroupTrigger = `{"showToast": {"message": "Pick a group from the list", "type": "error"}, "refreshGroups": true}`
 
-	recorder := postAddFromTMDB(handler, url.Values{"tmdb_id": {"348"}, "group_number": {"2"}})
-
-	if recorder.Code != http.StatusConflict {
-		t.Fatalf("expected status %d, got %d", http.StatusConflict, recorder.Code)
-	}
-	trigger := recorder.Header().Get("HX-Trigger")
-	if !strings.Contains(trigger, "Already in Group 2") || strings.Contains(trigger, "Movie added!") || strings.Contains(trigger, "refreshGroups") {
-		t.Fatalf("unexpected trigger: %q", trigger)
-	}
-}
-
-func TestAddFromTMDBRejectsInvalidGroup(t *testing.T) {
-	for _, group := range []string{"", "nope", "1.5", "0", "-1"} {
-		t.Run(group, func(t *testing.T) {
-			movies := &stubMovieRepo{}
-			entries := &stubMovieEntryRepo{}
-			client := &stubTMDBClient{details: &tmdb.MovieDetails{Title: "X"}}
-			handler := &MovieHandler{movieRepo: movies, entryRepo: entries, tmdbClient: client}
-			recorder := postAddFromTMDB(handler, url.Values{"tmdb_id": {"348"}, "group_number": {group}})
-			if recorder.Code != http.StatusBadRequest {
-				t.Fatalf("expected status %d, got %d", http.StatusBadRequest, recorder.Code)
-			}
-			if client.getCalls != 0 || len(movies.created) != 0 || len(entries.created) != 0 {
-				t.Fatalf("invalid group reached TMDB or the database: fetches=%d movies=%d entries=%d", client.getCalls, len(movies.created), len(entries.created))
-			}
-			if !strings.Contains(recorder.Header().Get("HX-Trigger"), "refreshGroups") {
-				t.Fatalf("expected a refresh, got trigger %q", recorder.Header().Get("HX-Trigger"))
-			}
-		})
-	}
-
-	// A stale group past the next new one stores nothing, not even a new movie.
-	movies := &stubMovieRepo{}
-	client := &stubTMDBClient{details: &tmdb.MovieDetails{Title: "X"}}
-	stale := &stubMovieEntryRepo{checkErr: repository.ErrInvalidGroup}
-	recorder := postAddFromTMDB(&MovieHandler{movieRepo: movies, entryRepo: stale, tmdbClient: client}, url.Values{"tmdb_id": {"348"}, "group_number": {"99"}})
-	if recorder.Code != http.StatusBadRequest || client.getCalls != 0 || len(movies.created) != 0 || len(stale.created) != 0 {
-		t.Fatalf("stale group 99: status %d, fetches=%d movies=%d entries=%d; want 400 and no writes",
-			recorder.Code, client.getCalls, len(movies.created), len(stale.created))
-	}
-
-	// A group that became invalid after the check is still rejected by Create.
-	entries := &stubMovieEntryRepo{createErr: repository.ErrInvalidGroup}
-	handler := &MovieHandler{movieRepo: &stubMovieRepo{existing: &model.Movie{ID: uuid.New()}}, entryRepo: entries, tmdbClient: &stubTMDBClient{}}
-	recorder = postAddFromTMDB(handler, url.Values{"tmdb_id": {"348"}, "group_number": {"99"}})
-	if recorder.Code != http.StatusBadRequest || strings.Contains(recorder.Header().Get("HX-Trigger"), "Movie added!") {
-		t.Fatalf("group 99: status %d trigger %q, want 400 without success", recorder.Code, recorder.Header().Get("HX-Trigger"))
-	}
-}
-
-func TestAddFromTMDBErrors(t *testing.T) {
-	cases := []struct {
-		name    string
-		form    url.Values
-		client  *stubTMDBClient
-		entries *stubMovieEntryRepo
-		want    int
+func TestAddFromTMDBRejectsInvalidForm(t *testing.T) {
+	for _, tc := range []struct {
+		tmdbID, group string
+		wantMessage   string
+		wantTrigger   string
 	}{
-		{"invalid tmdb id", url.Values{"tmdb_id": {"abc"}, "group_number": {"1"}}, &stubTMDBClient{}, &stubMovieEntryRepo{}, http.StatusBadRequest},
-		{"tmdb failure", url.Values{"tmdb_id": {"1"}, "group_number": {"1"}}, &stubTMDBClient{err: errors.New("down")}, &stubMovieEntryRepo{}, http.StatusInternalServerError},
-		{"tmdb not found", url.Values{"tmdb_id": {"1"}, "group_number": {"1"}}, &stubTMDBClient{}, &stubMovieEntryRepo{}, http.StatusNotFound},
-		{"group check failure", url.Values{"tmdb_id": {"1"}, "group_number": {"1"}}, &stubTMDBClient{details: &tmdb.MovieDetails{Title: "X"}}, &stubMovieEntryRepo{checkErr: errors.New("db down")}, http.StatusInternalServerError},
-		{"entry create failure", url.Values{"tmdb_id": {"1"}, "group_number": {"1"}}, &stubTMDBClient{details: &tmdb.MovieDetails{Title: "X"}}, &stubMovieEntryRepo{createErr: errors.New("db down")}, http.StatusInternalServerError},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			handler := &MovieHandler{movieRepo: &stubMovieRepo{}, entryRepo: tc.entries, tmdbClient: tc.client}
-			recorder := postAddFromTMDB(handler, tc.form)
-			if recorder.Code != tc.want {
-				t.Fatalf("expected status %d, got %d", tc.want, recorder.Code)
+		{"abc", "1", "Invalid TMDB ID", ""},
+		{"348", "", "Invalid group number", invalidGroupTrigger},
+		{"348", "nope", "Invalid group number", invalidGroupTrigger},
+		{"348", "1.5", "Invalid group number", invalidGroupTrigger},
+		{"348", "0", "Invalid group number", invalidGroupTrigger},
+		{"348", "-1", "Invalid group number", invalidGroupTrigger},
+	} {
+		t.Run(tc.tmdbID+"/"+tc.group, func(t *testing.T) {
+			h := &MovieHandler{entryRepo: &stubMovieEntryRepo{}}
+			rec := postAddFromTMDB(h, url.Values{"tmdb_id": {tc.tmdbID}, "group_number": {tc.group}})
+			if rec.Code != http.StatusBadRequest || rec.Body.String() != tc.wantMessage+"\n" {
+				t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
 			}
-			if recorder.Header().Get("HX-Trigger") != "" {
-				t.Fatal("expected no success trigger")
+			if trigger := rec.Header().Get("HX-Trigger"); trigger != tc.wantTrigger {
+				t.Fatalf("unexpected trigger %q", trigger)
 			}
 		})
 	}
@@ -275,39 +220,65 @@ func TestAddFromTMDBErrors(t *testing.T) {
 // TestEntryCreationMetrics counts only completed Create attempts and keeps
 // unknown commit outcomes separate from known failures.
 func TestEntryCreationMetrics(t *testing.T) {
+	const (
+		added     = `{"showToast": {"message": "Movie added!", "type": "success"}, "refreshGroups": true}`
+		duplicate = `{"showToast": {"message": "Already in Group 2", "type": "error"}}`
+		changed   = `{"showToast": {"message": "Groups changed; refresh and try again", "type": "error"}, "refreshGroups": true}`
+	)
+	dbErr := errors.New("db failure")
+	details := &tmdb.MovieDetails{ID: 348, Title: "Private title"}
 	for _, tc := range []struct {
-		name                         string
-		cached                       bool
-		checkErr, movieErr, entryErr error
-		tmdbErr                      error
-		wantStatus, wantCalls        int
-		want                         map[string]float64
+		name                    string
+		cached                  bool
+		stateErr, checkErr      error
+		lookupErr, movieErr     error
+		entryErr                error
+		details                 *tmdb.MovieDetails
+		tmdbErr                 error
+		wantStatus, wantCalls   int
+		wantTrigger, wantResult string
 	}{
-		{name: "new movie", wantStatus: 200, wantCalls: 1, want: map[string]float64{`{result="success"}`: 1}},
-		{name: "cached movie", cached: true, wantStatus: 200, want: map[string]float64{`{result="success"}`: 1}},
-		{name: "unknown commit", cached: true, entryErr: errors.Join(repository.ErrCommitOutcomeUnknown, context.Canceled), wantStatus: 500, want: map[string]float64{`{result="unknown"}`: 1}},
-		{name: "duplicate", cached: true, entryErr: repository.ErrEntryExistsInGroup, wantStatus: 409, want: map[string]float64{`{result="failure"}`: 1}},
-		{name: "entry database failure after movie insert", entryErr: errors.New("db failure"), wantCalls: 1, wantStatus: 500, want: map[string]float64{`{result="failure"}`: 1}},
-		{name: "group became invalid", cached: true, entryErr: repository.ErrInvalidGroup, wantStatus: 400, want: map[string]float64{`{result="failure"}`: 1}},
-		{name: "movie insert failure", movieErr: errors.New("movie db failure"), wantStatus: 500, wantCalls: 1, want: map[string]float64{}},
-		{name: "tmdb failure", tmdbErr: errors.New("tmdb failure"), wantStatus: 500, wantCalls: 1, want: map[string]float64{}},
-		{name: "invalid group before create", checkErr: repository.ErrInvalidGroup, wantStatus: 400, want: map[string]float64{}},
+		{name: "new movie", details: details, wantStatus: 200, wantCalls: 1, wantTrigger: added, wantResult: "success"},
+		{name: "cached movie", cached: true, wantStatus: 200, wantTrigger: added, wantResult: "success"},
+		{name: "unknown commit", cached: true, entryErr: errors.Join(repository.ErrCommitOutcomeUnknown, context.Canceled), wantStatus: 500, wantResult: "unknown"},
+		{name: "duplicate", cached: true, entryErr: repository.ErrEntryExistsInGroup, wantStatus: 409, wantTrigger: duplicate, wantResult: "failure"},
+		{name: "entry database failure after movie insert", details: details, entryErr: dbErr, wantCalls: 1, wantStatus: 500, wantResult: "failure"},
+		{name: "group became invalid", cached: true, entryErr: repository.ErrInvalidGroup, wantStatus: 400, wantTrigger: invalidGroupTrigger, wantResult: "failure"},
+		{name: "group numbering changed", cached: true, entryErr: repository.ErrGroupNumberingChanged, wantStatus: 409, wantTrigger: changed, wantResult: "failure"},
+		{name: "group state failure", stateErr: dbErr, wantStatus: 500},
+		{name: "group check failure", checkErr: dbErr, wantStatus: 500},
+		{name: "invalid group before create", checkErr: repository.ErrInvalidGroup, wantStatus: 400, wantTrigger: invalidGroupTrigger},
+		{name: "movie lookup failure", lookupErr: dbErr, wantStatus: 500},
+		{name: "movie insert failure", details: details, movieErr: dbErr, wantStatus: 500, wantCalls: 1},
+		{name: "tmdb failure", tmdbErr: errors.New("tmdb failure"), wantStatus: 500, wantCalls: 1},
+		{name: "tmdb not found", wantStatus: 404, wantCalls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := metrics.New()
-			movies := &stubMovieRepo{createErr: tc.movieErr}
+			movies := &stubMovieRepo{getErr: tc.lookupErr, createErr: tc.movieErr}
 			if tc.cached {
-				movies.existing = &model.Movie{ID: uuid.New()}
+				movies.existing = uuid.New()
 			}
-			entries := &stubMovieEntryRepo{checkErr: tc.checkErr, createErr: tc.entryErr, beforeCreate: func() { assertDomainMetrics(t, m, "dejaview_entries_added_total", map[string]float64{}) }}
-			client := &stubTMDBClient{details: &tmdb.MovieDetails{ID: 348, Title: "Private title"}, err: tc.tmdbErr}
+			entries := &stubMovieEntryRepo{
+				stateErr: tc.stateErr, checkErr: tc.checkErr, createErr: tc.entryErr,
+				beforeCreate: func() { assertDomainMetrics(t, m, "dejaview_entries_added_total", map[string]float64{}) },
+			}
+			client := &stubTMDBClient{details: tc.details, err: tc.tmdbErr}
 			h := &MovieHandler{movieRepo: movies, entryRepo: entries, tmdbClient: client, metrics: m}
-			assertDomainMetrics(t, m, "dejaview_entries_added_total", map[string]float64{})
-			rec := postAddFromTMDB(h, url.Values{"tmdb_id": {"348"}, "group_number": {"1"}})
-			if rec.Code != tc.wantStatus || client.getCalls != tc.wantCalls {
-				t.Fatalf("status=%d calls=%d", rec.Code, client.getCalls)
+			rec := postAddFromTMDB(h, url.Values{"tmdb_id": {"348"}, "group_number": {"2"}})
+			if rec.Code != tc.wantStatus || client.getCalls != tc.wantCalls || rec.Header().Get("HX-Trigger") != tc.wantTrigger {
+				t.Fatalf("status=%d calls=%d trigger=%q", rec.Code, client.getCalls, rec.Header().Get("HX-Trigger"))
 			}
-			assertDomainMetrics(t, m, "dejaview_entries_added_total", tc.want)
+			if tc.wantCalls == 0 && len(movies.created) != 0 {
+				t.Fatal("unexpected movie creation attempt")
+			}
+			want := map[string]float64{}
+			if tc.wantResult != "" {
+				want[`{result="`+tc.wantResult+`"}`] = 1
+			} else if len(entries.created) != 0 {
+				t.Fatal("unexpected entry creation attempt")
+			}
+			assertDomainMetrics(t, m, "dejaview_entries_added_total", want)
 			// Only the real TMDB client counts its own HTTP requests, never the handler.
 			assertDomainMetrics(t, m, "dejaview_tmdb_lookups_total", map[string]float64{})
 		})
