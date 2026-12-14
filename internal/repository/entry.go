@@ -105,11 +105,6 @@ func (r *EntryRepository) Create(ctx context.Context, input model.CreateEntryInp
 		return nil, err
 	}
 
-	// Serialize position assignment per group to avoid duplicate positions under concurrency.
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(1, $1)", input.GroupNumber); err != nil {
-		return nil, fmt.Errorf("create entry lock group: %w", err)
-	}
-
 	if err := checkGroup(ctx, tx, input.GroupNumber, nil); err != nil {
 		return nil, err
 	}
@@ -230,9 +225,6 @@ var (
 	// ErrInvalidGroup is returned when adding or moving to a group that is
 	// neither an existing group nor the next new one.
 	ErrInvalidGroup = errors.New("group must be an existing group or the next new one")
-	// ErrEntryGroupChanged is returned when concurrent moves kept changing the
-	// entry's group and the move gave up after maxMoveAttempts.
-	ErrEntryGroupChanged = errors.New("entry group changed concurrently")
 )
 
 // isForeignKeyViolation reports whether err is a Postgres foreign key
@@ -243,30 +235,20 @@ func isForeignKeyViolation(err error, constraint string) bool {
 }
 
 // Update updates an existing entry. Changing the group moves the entry to the
-// end of the target group under the global and per-group advisory locks
-// used by Create and ReorderEntries. Empty groups are compacted before commit.
+// end of the target group. Empty groups are compacted before commit.
 // It returns ErrEntryNotFound for a missing entry,
 // ErrInvalidGroup for a target group that is neither an existing group nor
 // the next new one, and ErrPersonNotFound for an unknown picker.
 func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input model.UpdateEntryInput) error {
+	var version int64
 	if input.GroupNumber != nil {
-		version, err := r.groupVersion(ctx, input.GroupVersion)
+		var err error
+		version, err = r.groupVersion(ctx, input.GroupVersion)
 		if err != nil {
 			return err
 		}
-		input.GroupVersion = &version
 	}
-	var err error
-	for attempt := 0; attempt < maxMoveAttempts; attempt++ {
-		err = r.update(ctx, id, input)
-		if !errors.Is(err, ErrEntryGroupChanged) {
-			return err
-		}
-	}
-	return err
-}
 
-func (r *EntryRepository) update(ctx context.Context, id uuid.UUID, input model.UpdateEntryInput) error {
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return fmt.Errorf("update entry begin tx: %w", err)
@@ -280,7 +262,7 @@ func (r *EntryRepository) update(ctx context.Context, id uuid.UUID, input model.
 	}
 
 	if input.GroupNumber != nil {
-		if err := checkGroupVersion(ctx, tx, *input.GroupVersion); err != nil {
+		if err := checkGroupVersion(ctx, tx, version); err != nil {
 			return err
 		}
 		if err := moveEntryToGroup(ctx, tx, id, *input.GroupNumber); err != nil {

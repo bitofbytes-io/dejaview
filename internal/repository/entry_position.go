@@ -24,11 +24,6 @@ func (r *EntryRepository) ReorderEntries(ctx context.Context, groupNumber int, e
 		return err
 	}
 
-	// Serialize reorders per group to avoid conflicting position updates.
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(1, $1)", groupNumber); err != nil {
-		return fmt.Errorf("reorder entries lock group: %w", err)
-	}
-
 	// The request must list each of the group's entries exactly once.
 	var matching, groupSize int
 	if err := tx.QueryRow(ctx,
