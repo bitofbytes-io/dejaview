@@ -19,14 +19,7 @@ func TestTrophyRatingThresholdPostgres(t *testing.T) {
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 
-	var movieID uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO movies(title) VALUES ('Alien') RETURNING id`).Scan(&movieID); err != nil {
-		t.Fatal(err)
-	}
-	entry, err := entries.Create(ctx, model.CreateEntryInput{MovieID: movieID, GroupNumber: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	entry := createTestEntry(t, ctx, entries, insertTestMovie(t, ctx, pool, "Alien"), 1)
 	// Seeded people, rated in this order: D, J, C, A.
 	order := []string{"D", "J", "C", "A"}
 	setRaters := func(raters int) {
@@ -90,15 +83,8 @@ func TestAdvantageHolderEdgesPostgres(t *testing.T) {
 	}
 	add := func(title string, group int) uuid.UUID {
 		t.Helper()
-		var movieID uuid.UUID
-		if err := pool.QueryRow(ctx, `INSERT INTO movies(title) VALUES ($1) RETURNING id`, title).Scan(&movieID); err != nil {
-			t.Fatal(err)
-		}
-		entry, err := entries.Create(ctx, model.CreateEntryInput{MovieID: movieID, GroupNumber: group})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return entry.ID
+		movieID := insertTestMovie(t, ctx, pool, title)
+		return createTestEntry(t, ctx, entries, movieID, group).ID
 	}
 
 	check(0) // no entries

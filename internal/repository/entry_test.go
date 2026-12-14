@@ -23,7 +23,12 @@ func insertTestMovie(t *testing.T, ctx context.Context, pool *pgxpool.Pool, titl
 
 func createTestEntry(t *testing.T, ctx context.Context, repo *EntryRepository, movieID uuid.UUID, group int) *model.Entry {
 	t.Helper()
-	entry, err := repo.Create(ctx, model.CreateEntryInput{MovieID: movieID, GroupNumber: group})
+	return createTestEntryWithPicker(t, ctx, repo, movieID, group, nil)
+}
+
+func createTestEntryWithPicker(t *testing.T, ctx context.Context, repo *EntryRepository, movieID uuid.UUID, group int, picker *uuid.UUID) *model.Entry {
+	t.Helper()
+	entry, err := repo.Create(ctx, model.CreateEntryInput{MovieID: movieID, GroupNumber: group, PickedByPersonID: picker})
 	if err != nil {
 		t.Fatal(err)
 	}

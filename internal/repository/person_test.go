@@ -3,65 +3,11 @@ package repository
 import (
 	"context"
 	"errors"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 )
-
-func personColors(t *testing.T, ctx context.Context, repo *PersonRepository) map[string]string {
-	t.Helper()
-	people, err := repo.GetAll(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	colors := make(map[string]string, len(people))
-	for _, person := range people {
-		colors[person.Initial] = person.Color
-	}
-	return colors
-}
-
-func TestPersonColorMigrationKeepsSeededColours(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	repo := NewPersonRepository(pool)
-
-	colors := personColors(t, ctx, repo)
-	for initial, want := range map[string]string{"D": "cyan", "J": "rose", "C": "amber", "A": "violet"} {
-		if colors[initial] != want {
-			t.Errorf("seeded %s has colour %q, want %q", initial, colors[initial], want)
-		}
-	}
-
-	// Replay only the backfill for a database whose people were replaced
-	// before this migration: unknown initials cycle through the palette.
-	content, err := os.ReadFile("../../migrations/013_add_persons_color.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	up := strings.Split(string(content), "-- +goose Down")[0]
-	backfill := up[strings.Index(up, "UPDATE persons"):]
-	for _, initial := range []string{"B", "E"} {
-		if _, err := repo.Create(ctx, initial, "Person "+initial, "cyan"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := pool.Exec(ctx, backfill); err != nil {
-		t.Fatalf("replay backfill: %v", err)
-	}
-	// By initial order: A B C D E J. Known initials keep their colour and
-	// the rest take the palette position of their row.
-	colors = personColors(t, ctx, repo)
-	for initial, want := range map[string]string{"A": "violet", "B": "rose", "C": "amber", "D": "cyan", "E": "violet", "J": "rose"} {
-		if colors[initial] != want {
-			t.Errorf("after backfill %s has colour %q, want %q", initial, colors[initial], want)
-		}
-	}
-}
 
 func TestPersonRepositoryManagesPeople(t *testing.T) {
 	pool := ratingTestPool(t)

@@ -6,9 +6,6 @@ import (
 	"math"
 	"testing"
 	"time"
-
-	"github.com/drywaters/dejaview/internal/model"
-	"github.com/google/uuid"
 )
 
 // TestRatingDistributionsPostgres covers the per-person score histogram:
@@ -25,47 +22,21 @@ func TestRatingDistributionsPostgres(t *testing.T) {
 		t.Fatalf("distributions with no ratings = %+v (err %v), want none", got, err)
 	}
 
-	people := map[string]uuid.UUID{}
-	rows, err := pool.Query(ctx, `SELECT initial, id FROM persons`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var initial string
-		var id uuid.UUID
-		if err := rows.Scan(&initial, &id); err != nil {
-			t.Fatal(err)
-		}
-		people[initial] = id
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
+	people := testPeople(t, ctx, pool)
+	rate := testRater(t, ctx, pool, people)
 
-	// Scores are per person, one per movie in order. Partial ratings count:
-	// nobody needs a family-rated movie to show up. A rates nothing.
-	scores := map[string][]float64{
-		"D": {8, 8, 7.5, 7.4, 0, 10},
-		"J": {5},
-		"C": {6.5, 6.5},
-	}
-	for i := 0; i < 6; i++ {
-		var movieID uuid.UUID
-		if err := pool.QueryRow(ctx, `INSERT INTO movies(title) VALUES ($1) RETURNING id`, fmt.Sprintf("Movie %d", i)).Scan(&movieID); err != nil {
-			t.Fatal(err)
-		}
-		entry, err := entries.Create(ctx, model.CreateEntryInput{MovieID: movieID, GroupNumber: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for initial, given := range scores {
-			if i >= len(given) {
-				continue
-			}
-			if _, err := pool.Exec(ctx, `INSERT INTO ratings(person_id, entry_id, score) VALUES ($1, $2, $3)`, people[initial], entry.ID, given[i]); err != nil {
-				t.Fatal(err)
-			}
-		}
+	// Each movie contributes even partial ratings. A rates nothing.
+	for i, scores := range []map[string]float64{
+		{"D": 8, "J": 5, "C": 6.5},
+		{"D": 8, "C": 6.5},
+		{"D": 7.5},
+		{"D": 7.4},
+		{"D": 0},
+		{"D": 10},
+	} {
+		movieID := insertTestMovie(t, ctx, pool, fmt.Sprintf("Movie %d", i))
+		entry := createTestEntry(t, ctx, entries, movieID, 1)
+		rate(entry.ID, scores)
 	}
 
 	got, err := stats.GetRatingDistributions(ctx)
