@@ -9,12 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// loadRatings sets each entry's ratings, with person information, ordered by
-// the person's initial.
-func (r *EntryRepository) loadRatings(ctx context.Context, entries []*model.Entry) error {
-	return loadEntryRatings(ctx, r.pool, entries)
-}
-
 type entryQuerier interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }

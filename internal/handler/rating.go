@@ -62,15 +62,19 @@ func (h *RatingHandler) SaveRatings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := parseLimitedForm(w, r); err != nil {
-		if requestBodyTooLarge(w, err) {
-			return
-		}
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
+	if !acceptForm(w, r) {
 		return
 	}
 
-	// Get the entry to have current state
+	changes, validationErr := parseRatingChanges(r.PostForm)
+	if validationErr == nil && len(changes) > 0 {
+		if !h.saveBatch(w, ctx, entryID, changes) {
+			return
+		}
+	}
+
+	// Read once, after any write. A missing entry still takes precedence
+	// over invalid score fields, even when there was no batch to save.
 	entry, err := h.entryRepo.GetByID(ctx, entryID)
 	if err != nil {
 		slog.Error("failed to get entry", "error", err)
@@ -81,53 +85,8 @@ func (h *RatingHandler) SaveRatings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Entry not found", http.StatusNotFound)
 		return
 	}
-
-	changes, err := parseRatingChanges(r.PostForm)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	scoreCount := 0
-	for _, change := range changes {
-		if change.Score != nil {
-			scoreCount++
-		}
-	}
-	if len(changes) > 0 {
-		if err := h.ratingRepo.SaveBatch(ctx, entryID, changes); err != nil {
-			result := "failure"
-			if errors.Is(err, repository.ErrCommitOutcomeUnknown) {
-				result = "unknown"
-			}
-			h.metrics.RatingsSaved(result, scoreCount)
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return
-			}
-			if errors.Is(err, repository.ErrPersonNotFound) {
-				http.Error(w, "Unknown person ID", http.StatusBadRequest)
-				return
-			}
-			if errors.Is(err, repository.ErrEntryNotFound) {
-				http.Error(w, "Entry not found", http.StatusNotFound)
-				return
-			}
-			slog.Error("failed to save ratings", "error", err)
-			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-			return
-		}
-		h.metrics.RatingsSaved("success", scoreCount)
-	}
-
-	// Fetch updated entry and persons for response
-	entry, err = h.entryRepo.GetByID(ctx, entryID)
-	if err != nil {
-		slog.Error("failed to get entry", "error", err)
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-	if entry == nil {
-		slog.Error("entry not found after refetch", "entryID", entryID)
-		http.Error(w, "Not Found", http.StatusNotFound)
+	if validationErr != nil {
+		http.Error(w, validationErr.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -144,6 +103,31 @@ func (h *RatingHandler) SaveRatings(w http.ResponseWriter, r *http.Request) {
 	if err := pages.RatingsCard(entry, persons, isAuthenticated).Render(ctx, w); err != nil {
 		slog.Error("failed to render ratings card", "error", err)
 	}
+}
+
+func (h *RatingHandler) saveBatch(w http.ResponseWriter, ctx context.Context, entryID uuid.UUID, changes []model.RatingChange) bool {
+	scoreCount := 0
+	for _, change := range changes {
+		if change.Score != nil {
+			scoreCount++
+		}
+	}
+	err := h.ratingRepo.SaveBatch(ctx, entryID, changes)
+	h.metrics.RatingsSaved(writeResult(err), scoreCount)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return false
+	case errors.Is(err, repository.ErrPersonNotFound):
+		http.Error(w, "Unknown person ID", http.StatusBadRequest)
+	case errors.Is(err, repository.ErrEntryNotFound):
+		http.Error(w, "Entry not found", http.StatusNotFound)
+	default:
+		slog.Error("failed to save ratings", "error", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	}
+	return false
 }
 
 // parseRatingChanges validates the entire submission before any rating is written.

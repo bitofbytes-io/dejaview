@@ -105,10 +105,11 @@ func TestSaveRatings(t *testing.T) {
 		wantScore      string
 	}{
 		{"invalid entry ID", "not-a-uuid", form.Encode(), nil, http.StatusBadRequest, nil, ""},
-		{"missing entry", id, form.Encode(), nil, http.StatusNotFound, nil, ""},
-		{"missing after refetch", id, "", []*model.Entry{entryWithScore(5)}, http.StatusNotFound, nil, ""},
-		{"untouched ratings", id, untouched, []*model.Entry{entryWithScore(5), entryWithScore(5)}, http.StatusOK, nil, "5.0"},
-		{"only edited ratings", id, form.Encode(), []*model.Entry{entryWithScore(5), entryWithScore(9.5)}, http.StatusOK, []ratingBatch{{entryID, edits}}, "9.5"},
+		{"missing entry", id, untouched, nil, http.StatusNotFound, nil, ""},
+		{"missing with invalid score", id, "rating[invalid]=11", nil, http.StatusNotFound, nil, ""},
+		{"missing after write", id, form.Encode(), nil, http.StatusNotFound, []ratingBatch{{entryID, edits}}, ""},
+		{"untouched ratings", id, untouched, []*model.Entry{entryWithScore(5)}, http.StatusOK, nil, "5.0"},
+		{"only edited ratings", id, form.Encode(), []*model.Entry{entryWithScore(9.5)}, http.StatusOK, []ratingBatch{{entryID, edits}}, "9.5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ratings := &stubRatingRepo{}
@@ -208,9 +209,9 @@ func TestRatingBatchMetrics(t *testing.T) {
 			ratings := &stubRatingRepo{err: tc.saveErr, beforeSave: func() {
 				assertDomainMetrics(t, m, "dejaview_ratings_saved_total", none)
 			}}
-			entries := &stubEntryRepo{entries: []*model.Entry{entry, entry}}
-			if tc.errorAfterCommit != nil {
-				entries = &stubEntryRepo{entries: []*model.Entry{entry}, err: tc.errorAfterCommit}
+			entries := &stubEntryRepo{err: tc.errorAfterCommit}
+			if tc.errorAfterCommit == nil {
+				entries.entries = []*model.Entry{entry}
 			}
 			h := &RatingHandler{ratingRepo: ratings, entryRepo: entries, personRepo: &stubPersonRepo{}, metrics: m}
 			rec := putRatings(h, entry.ID.String(), tc.form.Encode())

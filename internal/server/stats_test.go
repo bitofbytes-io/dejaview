@@ -15,8 +15,28 @@ import (
 
 func TestStatsPageFamilyTotals(t *testing.T) {
 	ctx, pool := testdb.Open(t)
+	cfg := &config.Config{APIToken: "test-token"}
+	router := New(cfg, pool, nil, nil, nil, nil, repository.NewStatsRepository(pool), nil, nil).Router()
+	cookie, err := session.NewManager(cfg.APIToken, time.Hour, false, 0).NewCookie()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/stats", nil)
+	req.AddCookie(cookie)
+	render := func() string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /stats returned %d", rec.Code)
+		}
+		return strings.Join(strings.Fields(rec.Body.String()), " ")
+	}
+	if body := render(); !strings.Contains(body, "The show starts soon!") {
+		t.Fatal("missing empty library message")
+	}
 	// Two movies, only one family-rated. Each total should be distinct.
-	_, err := pool.Exec(ctx, `
+	_, err = pool.Exec(ctx, `
 		INSERT INTO movies (title, runtime_minutes) VALUES ('Alien', 117), ('Heat', 170);
 		INSERT INTO entries (movie_id, group_number, position)
 			SELECT id, 1, row_number() OVER (ORDER BY title) FROM movies;
@@ -26,20 +46,7 @@ func TestStatsPageFamilyTotals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{APIToken: "test-token"}
-	router := New(cfg, pool, nil, nil, nil, nil, repository.NewStatsRepository(pool), nil, nil).Router()
-	cookie, err := session.NewManager(cfg.APIToken, time.Hour, false, 0).NewCookie()
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/stats", nil)
-	req.AddCookie(cookie)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /stats returned %d", rec.Code)
-	}
-	body := strings.Join(strings.Fields(rec.Body.String()), " ")
+	body := render()
 	for label, value := range map[string]string{
 		"Movies Watched":      "2",
 		"Movie Time Together": "4h 47m",

@@ -6,21 +6,15 @@ import (
 	"time"
 
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/google/uuid"
 )
 
 // GetGenrePickStats returns, for each picker and genre in the saved TMDB
 // metadata, how many picks carry the genre and how the family rated them.
 // Movies without genre metadata are skipped, and only family-rated entries
 // (see fullyRated) count toward ratings.
-func (r *StatsRepository) GetGenrePickStats(ctx context.Context) ([]model.GenrePickStat, error) {
+func (r StatsQueries) GetGenrePickStats(ctx context.Context) ([]model.GenrePickStat, error) {
 	query := `
-		WITH entry_scores AS (
-			SELECT entry_id, AVG(score) AS average_rating
-			FROM ratings
-			GROUP BY entry_id
-			` + fullyRated + `
-		),
+		WITH ` + entryScores + `,
 		entry_genres AS (
 			SELECT e.id AS entry_id, e.picked_by_person_id AS person_id, g.genre, es.average_rating
 			FROM entries e
@@ -51,7 +45,7 @@ func (r *StatsRepository) GetGenrePickStats(ctx context.Context) ([]model.GenreP
 		GROUP BY p.id, p.initial, p.name, p.color, eg.genre
 		ORDER BY p.name, eg.genre`
 
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.db.Query(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("get genre pick stats: %w", err)
 	}
@@ -59,18 +53,15 @@ func (r *StatsRepository) GetGenrePickStats(ctx context.Context) ([]model.GenreP
 
 	var stats []model.GenrePickStat
 	for rows.Next() {
-		var personID *uuid.UUID
-		var initial, name, color *string
+		var picker nullablePerson
 		var stat model.GenrePickStat
 		if err := rows.Scan(
-			&personID, &initial, &name, &color, &stat.Genre,
+			&picker.id, &picker.initial, &picker.name, &picker.color, &stat.Genre,
 			&stat.Picks, &stat.TaggedPicks, &stat.RatedPicks, &stat.RatingTotal,
 		); err != nil {
 			return nil, fmt.Errorf("scan genre pick stat: %w", err)
 		}
-		if personID != nil && initial != nil && name != nil && color != nil {
-			stat.Person = &model.Person{ID: *personID, Initial: *initial, Name: *name, Color: *color}
-		}
+		stat.Person = picker.person()
 		stats = append(stats, stat)
 	}
 
@@ -82,14 +73,9 @@ func (r *StatsRepository) GetGenrePickStats(ctx context.Context) ([]model.GenreP
 // and how many watched movies have no release year. Every entry counts toward
 // the movie total, and only family-rated entries (see fullyRated) count toward
 // the average.
-func (r *StatsRepository) GetDecadeStats(ctx context.Context) (model.DecadeBreakdown, error) {
+func (r StatsQueries) GetDecadeStats(ctx context.Context) (model.DecadeBreakdown, error) {
 	query := `
-		WITH entry_scores AS (
-			SELECT entry_id, AVG(score) AS average_rating
-			FROM ratings
-			GROUP BY entry_id
-			` + fullyRated + `
-		)
+		WITH ` + entryScores + `
 		SELECT CASE WHEN m.release_year <= 0 THEN NULL ELSE m.release_year / 10 * 10 END, COUNT(*),
 			COUNT(es.average_rating), COALESCE(AVG(es.average_rating), 0)
 		FROM entries e
@@ -98,7 +84,7 @@ func (r *StatsRepository) GetDecadeStats(ctx context.Context) (model.DecadeBreak
 		GROUP BY 1
 		ORDER BY 1`
 
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.db.Query(ctx, query)
 	if err != nil {
 		return model.DecadeBreakdown{}, fmt.Errorf("get decade stats: %w", err)
 	}
@@ -127,7 +113,7 @@ func (r *StatsRepository) GetDecadeStats(ctx context.Context) (model.DecadeBreak
 // oldest first, and who picked them. Months with no entries are included with
 // no picks. Entries with no picker, whether none was set or the person was
 // deleted, count as a pick with a nil Person, listed after the named pickers.
-func (r *StatsRepository) GetMonthlyPicks(ctx context.Context, now time.Time) ([]model.MonthlyPicks, error) {
+func (r StatsQueries) GetMonthlyPicks(ctx context.Context, now time.Time) ([]model.MonthlyPicks, error) {
 	now = now.UTC()
 	current := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	first := current.AddDate(0, -(model.MonthsOfPicks - 1), 0)
@@ -141,7 +127,7 @@ func (r *StatsRepository) GetMonthlyPicks(ctx context.Context, now time.Time) ([
 		GROUP BY 1, p.id
 		ORDER BY 1, p.name NULLS LAST, p.id`
 
-	rows, err := r.pool.Query(ctx, query, first, current.AddDate(0, 1, 0))
+	rows, err := r.db.Query(ctx, query, first, current.AddDate(0, 1, 0))
 	if err != nil {
 		return nil, fmt.Errorf("get monthly picks: %w", err)
 	}
@@ -155,10 +141,9 @@ func (r *StatsRepository) GetMonthlyPicks(ctx context.Context, now time.Time) ([
 	}
 	for rows.Next() {
 		var month time.Time
-		var personID *uuid.UUID
-		var initial, name, color *string
+		var picker nullablePerson
 		var count int
-		if err := rows.Scan(&month, &personID, &initial, &name, &color, &count); err != nil {
+		if err := rows.Scan(&month, &picker.id, &picker.initial, &picker.name, &picker.color, &count); err != nil {
 			return nil, fmt.Errorf("scan monthly picks: %w", err)
 		}
 		bucket, ok := byMonth[month.UTC()]
@@ -166,9 +151,7 @@ func (r *StatsRepository) GetMonthlyPicks(ctx context.Context, now time.Time) ([
 			continue
 		}
 		pick := model.PickerCount{Count: count}
-		if personID != nil && initial != nil && name != nil && color != nil {
-			pick.Person = &model.Person{ID: *personID, Initial: *initial, Name: *name, Color: *color}
-		}
+		pick.Person = picker.person()
 		bucket.Picks = append(bucket.Picks, pick)
 		bucket.Total += count
 	}
@@ -183,7 +166,7 @@ func (r *StatsRepository) GetMonthlyPicks(ctx context.Context, now time.Time) ([
 // their exact scores and how many scores they have given, ordered by name.
 // Every rating counts, not only family-rated movies, since the picture is of
 // how that person rates. People with no ratings are left out.
-func (r *StatsRepository) GetRatingDistributions(ctx context.Context) ([]model.RatingDistribution, error) {
+func (r StatsQueries) GetRatingDistributions(ctx context.Context) ([]model.RatingDistribution, error) {
 	query := `
 		WITH given AS (
 			SELECT person_id, COUNT(*) AS rating_count, AVG(score) AS mean
@@ -201,7 +184,7 @@ func (r *StatsRepository) GetRatingDistributions(ctx context.Context) ([]model.R
 		JOIN buckets b ON b.person_id = g.person_id
 		ORDER BY p.name, p.id, b.bucket`
 
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.db.Query(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("get rating distributions: %w", err)
 	}

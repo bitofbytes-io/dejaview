@@ -37,17 +37,27 @@ func (s *stubPeopleStore) Create(ctx context.Context, initial, name, color strin
 	return s.created, nil
 }
 
-func (s *stubPeopleStore) Update(ctx context.Context, id uuid.UUID, name, color string) error {
-	s.updateCalls++
-	s.updatedName, s.updatedColor = name, color
-	if s.updateErr == nil {
-		for _, person := range s.people {
-			if person.ID == id {
-				person.Name, person.Color = name, color
-			}
+func (s *stubPeopleStore) GetByID(_ context.Context, id uuid.UUID) (*model.Person, error) {
+	for _, person := range s.people {
+		if person.ID == id {
+			return person, nil
 		}
 	}
-	return s.updateErr
+	return nil, repository.ErrPersonNotFound
+}
+
+func (s *stubPeopleStore) Update(ctx context.Context, id uuid.UUID, name, color string) (*model.Person, error) {
+	s.updateCalls++
+	s.updatedName, s.updatedColor = name, color
+	if s.updateErr != nil {
+		return nil, s.updateErr
+	}
+	person, err := s.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	person.Name, person.Color = name, color
+	return person, nil
 }
 
 func (s *stubPeopleStore) Delete(ctx context.Context, id uuid.UUID) error {
@@ -158,7 +168,7 @@ func TestUpdatePerson(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := &stubPeopleStore{updateErr: tc.updateErr}
+			store := &stubPeopleStore{people: []*model.Person{{ID: uuid.MustParse(id)}}, updateErr: tc.updateErr}
 			recorder := postPeople((&PeopleHandler{personRepo: store}).Update, "/people/"+tc.id, tc.id, tc.form)
 			if recorder.Code != tc.wantCode || recorder.Header().Get("Location") != tc.wantLocation {
 				t.Fatalf("got %d %q, want %d %q", recorder.Code, recorder.Header().Get("Location"), tc.wantCode, tc.wantLocation)

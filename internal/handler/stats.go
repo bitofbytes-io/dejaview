@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -42,54 +41,62 @@ func (h *StatsHandler) StatsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *StatsHandler) buildStatsData(ctx context.Context) (*model.StatsData, error) {
-	advantageHolder, advantageGroup, err := h.statsRepo.GetAdvantageHolder(ctx)
+	queries, release, err := h.statsRepo.Snapshot(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("get advantage holder: %w", err)
+		return nil, err
+	}
+	defer release()
+	totalWatched, totalRuntime, fullyRated, err := queries.GetSummaryStats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if totalWatched == 0 {
+		return &model.StatsData{}, nil
 	}
 
-	trophyStats, err := h.statsRepo.GetTrophyStats(ctx)
+	advantageHolder, advantageGroup, err := queries.GetAdvantageHolder(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("get trophy stats: %w", err)
+		return nil, err
 	}
 
-	topMovies, err := h.statsRepo.GetTopRatedMovies(ctx, topMovieLimit)
+	trophyStats, err := queries.GetTrophyStats(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("get top rated movies: %w", err)
+		return nil, err
 	}
 
-	genreStats, err := h.statsRepo.GetGenrePickStats(ctx)
+	topMovies, err := queries.GetTopRatedMovies(ctx, topMovieLimit)
 	if err != nil {
-		return nil, fmt.Errorf("get genre pick stats: %w", err)
+		return nil, err
 	}
 
-	decades, err := h.statsRepo.GetDecadeStats(ctx)
+	genreStats, err := queries.GetGenrePickStats(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("get decade stats: %w", err)
+		return nil, err
 	}
 
-	distributions, err := h.statsRepo.GetRatingDistributions(ctx)
+	decades, err := queries.GetDecadeStats(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("get rating distributions: %w", err)
+		return nil, err
 	}
 
-	monthlyPicks, err := h.statsRepo.GetMonthlyPicks(ctx, time.Now())
+	distributions, err := queries.GetRatingDistributions(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("get monthly picks: %w", err)
+		return nil, err
 	}
 
-	tastePairs, err := h.statsRepo.GetTastePairs(ctx)
+	monthlyPicks, err := queries.GetMonthlyPicks(ctx, time.Now())
 	if err != nil {
-		return nil, fmt.Errorf("get taste pairs: %w", err)
+		return nil, err
 	}
 
-	mostDivisive, err := h.statsRepo.GetMostDivisiveMovie(ctx)
+	tastePairs, err := queries.GetTastePairs(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("get most divisive movie: %w", err)
+		return nil, err
 	}
 
-	totalWatched, totalRuntime, fullyRated, err := h.statsRepo.GetSummaryStats(ctx)
+	mostDivisive, err := queries.GetMostDivisiveMovie(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("get summary stats: %w", err)
+		return nil, err
 	}
 
 	return &model.StatsData{

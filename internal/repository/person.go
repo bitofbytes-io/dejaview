@@ -41,9 +41,9 @@ func (r *PersonRepository) GetAll(ctx context.Context) ([]*model.Person, error) 
 
 	var persons []*model.Person
 	for rows.Next() {
-		person := &model.Person{}
-		if err := rows.Scan(&person.ID, &person.Initial, &person.Name, &person.Color); err != nil {
-			return nil, fmt.Errorf("scan person: %w", err)
+		person, err := scanPerson(rows)
+		if err != nil {
+			return nil, err
 		}
 		persons = append(persons, person)
 	}
@@ -73,17 +73,40 @@ func (r *PersonRepository) Create(ctx context.Context, initial, name, color stri
 	return person, nil
 }
 
-// Update renames a person and sets their colour. It returns ErrPersonNotFound
-// when the person does not exist. The initial is fixed once created.
-func (r *PersonRepository) Update(ctx context.Context, id uuid.UUID, name, color string) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE persons SET name = $2, color = $3 WHERE id = $1`, id, name, color)
+// GetByID loads one existing card, including the immutable initial.
+func (r *PersonRepository) GetByID(ctx context.Context, id uuid.UUID) (*model.Person, error) {
+	return scanPerson(r.pool.QueryRow(ctx, `SELECT id, initial, name, color FROM persons WHERE id = $1`, id))
+}
+
+// Update returns the saved card in the same statement as the write.
+func (r *PersonRepository) Update(ctx context.Context, id uuid.UUID, name, color string) (*model.Person, error) {
+	return scanPerson(r.pool.QueryRow(ctx, `UPDATE persons SET name = $2, color = $3 WHERE id = $1
+		RETURNING id, initial, name, color`, id, name, color))
+}
+
+func scanPerson(row pgx.Row) (*model.Person, error) {
+	var person model.Person
+	err := row.Scan(&person.ID, &person.Initial, &person.Name, &person.Color)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrPersonNotFound
+	}
 	if err != nil {
-		return fmt.Errorf("update person: %w", err)
+		return nil, fmt.Errorf("read person: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrPersonNotFound
+	return &person, nil
+}
+
+// nullablePerson holds the nullable columns from a LEFT JOIN on persons.
+type nullablePerson struct {
+	id                   *uuid.UUID
+	initial, name, color *string
+}
+
+func (p nullablePerson) person() *model.Person {
+	if p.id == nil || p.initial == nil || p.name == nil || p.color == nil {
+		return nil
 	}
-	return nil
+	return &model.Person{ID: *p.id, Initial: *p.initial, Name: *p.name, Color: *p.color}
 }
 
 // Delete removes a person who has no ratings and has not picked a movie, so

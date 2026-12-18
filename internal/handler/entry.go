@@ -35,6 +35,17 @@ func NewEntryHandler(entryRepo *repository.EntryRepository, personRepo *reposito
 	}
 }
 
+func parseGroupVersion(value string) (*int64, error) {
+	if value == "" {
+		return nil, nil
+	}
+	version, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || version < 0 {
+		return nil, errors.New("invalid group version")
+	}
+	return &version, nil
+}
+
 // Update updates an entry
 func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -46,11 +57,7 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := parseLimitedForm(w, r); err != nil {
-		if requestBodyTooLarge(w, err) {
-			return
-		}
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
+	if !acceptForm(w, r) {
 		return
 	}
 
@@ -63,13 +70,10 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		input.GroupNumber = &groupNumber
-		if supplied := r.FormValue("group_version"); supplied != "" {
-			version, err := strconv.ParseInt(supplied, 10, 64)
-			if err != nil || version < 0 {
-				http.Error(w, "Invalid group_version", http.StatusBadRequest)
-				return
-			}
-			input.GroupVersion = &version
+		input.GroupVersion, err = parseGroupVersion(r.FormValue("group_version"))
+		if err != nil {
+			http.Error(w, "Invalid group_version", http.StatusBadRequest)
+			return
 		}
 	}
 
@@ -132,10 +136,7 @@ func (h *EntryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := parseLimitedForm(w, r); err != nil {
-		if !requestBodyTooLarge(w, err) {
-			http.Error(w, "Invalid form data", http.StatusBadRequest)
-		}
+	if !acceptForm(w, r) {
 		return
 	}
 
@@ -211,6 +212,17 @@ func (h *EntryHandler) Reorder(w http.ResponseWriter, r *http.Request) {
 
 	slog.Info("entries reordered", "group_number", groupNum, "entry_count", len(entryIDs))
 	w.WriteHeader(http.StatusOK)
+}
+
+// A lost commit response cannot be counted as a confirmed failure.
+func writeResult(err error) string {
+	if err == nil {
+		return "success"
+	}
+	if errors.Is(err, repository.ErrCommitOutcomeUnknown) {
+		return "unknown"
+	}
+	return "failure"
 }
 
 // rejectChangedGroup asks the client to reload its numeric group selection.

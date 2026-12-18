@@ -19,7 +19,7 @@ func TestEntryReorderPostgres(t *testing.T) {
 
 	listOrder := func() []uuid.UUID {
 		t.Helper()
-		entries, err := repo.ListAll(ctx)
+		entries, _, err := repo.ListDashboard(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}

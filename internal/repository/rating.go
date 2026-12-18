@@ -30,18 +30,24 @@ func (r *RatingRepository) SaveBatch(ctx context.Context, entryID uuid.UUID, cha
 	}
 	// Rollback is a no-op after a successful commit.
 	defer func() { _ = tx.Rollback(ctx) }()
-	// Deleting a rating never checks the person foreign key, so check every
-	// person up front.
-	personIDs := make([]uuid.UUID, 0, len(changes))
-	for _, change := range changes {
-		personIDs = append(personIDs, change.PersonID)
+	// A clear does not exercise either foreign key. Check the entry and
+	// raters even for delete-only batches, and keep the entry until commit.
+	personIDs := make([]uuid.UUID, len(changes))
+	for i, change := range changes {
+		personIDs[i] = change.PersonID
 	}
-	var unknown int
-	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM unnest($1::uuid[]) AS c(id)
-    LEFT JOIN persons p ON p.id = c.id WHERE p.id IS NULL`, personIDs).Scan(&unknown); err != nil {
-		return fmt.Errorf("check rating persons: %w", err)
+	var exists, unknown bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM entries WHERE id = $1 FOR KEY SHARE),
+		       EXISTS (SELECT 1 FROM unnest($2::uuid[]) AS c(id)
+		               LEFT JOIN persons p ON p.id = c.id WHERE p.id IS NULL)`,
+		entryID, personIDs).Scan(&exists, &unknown); err != nil {
+		return fmt.Errorf("check rating targets: %w", err)
 	}
-	if unknown > 0 {
+	if !exists {
+		return ErrEntryNotFound
+	}
+	if unknown {
 		return ErrPersonNotFound
 	}
 	for _, change := range changes {
@@ -49,7 +55,7 @@ func (r *RatingRepository) SaveBatch(ctx context.Context, entryID uuid.UUID, cha
 			_, err = tx.Exec(ctx, `DELETE FROM ratings WHERE person_id = $1 AND entry_id = $2`, change.PersonID, entryID)
 		} else {
 			_, err = tx.Exec(ctx, `INSERT INTO ratings (person_id, entry_id, score) VALUES ($1, $2, $3)
-    ON CONFLICT (person_id, entry_id) DO UPDATE SET score = EXCLUDED.score, updated_at = NOW()`, change.PersonID, entryID, *change.Score)
+    ON CONFLICT (person_id, entry_id) DO UPDATE SET score = EXCLUDED.score`, change.PersonID, entryID, *change.Score)
 		}
 		if isForeignKeyViolation(err, "ratings_person_id_fkey") {
 			return ErrPersonNotFound

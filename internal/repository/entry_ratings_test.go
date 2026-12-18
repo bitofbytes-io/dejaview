@@ -8,10 +8,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// TestEntryListAllPostgres covers the single dashboard query: newest group
+// TestListDashboardPostgres covers the dashboard snapshot: newest group
 // first, display order within each group, and each entry's movie, picker and
 // ratings.
-func TestEntryListAllPostgres(t *testing.T) {
+func TestListDashboardPostgres(t *testing.T) {
 	ctx, pool := testdb.Open(t)
 	repo := NewEntryRepository(pool)
 
@@ -33,7 +33,7 @@ func TestEntryListAllPostgres(t *testing.T) {
 	rate := testRater(t, ctx, pool, people)
 	rate(g2c.ID, map[string]float64{"D": 8, "A": 6, "C": 7})
 
-	entries, err := repo.ListAll(ctx)
+	entries, _, err := repo.ListDashboard(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

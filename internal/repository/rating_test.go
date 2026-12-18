@@ -68,9 +68,9 @@ func TestSaveBatchPostgres(t *testing.T) {
 		if !errors.Is(err, ErrPersonNotFound) {
 			t.Fatalf("expected ErrPersonNotFound, got %v", err)
 		}
-	}
-	if err := repo.SaveBatch(ctx, uuid.New(), []model.RatingChange{{PersonID: people["A"], Score: new(7.0)}}); !errors.Is(err, ErrEntryNotFound) {
-		t.Fatalf("expected ErrEntryNotFound for a missing entry, got %v", err)
+		if err := repo.SaveBatch(ctx, uuid.New(), []model.RatingChange{{PersonID: people["A"], Score: score}}); !errors.Is(err, ErrEntryNotFound) {
+			t.Fatalf("missing entry with score %v: got %v, want ErrEntryNotFound", score, err)
+		}
 	}
 	assertRatings(original)
 

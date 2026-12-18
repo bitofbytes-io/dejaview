@@ -23,8 +23,12 @@ func TestPersonRepositoryManagesPeople(t *testing.T) {
 		t.Fatalf("duplicate initial: got %v, want ErrPersonInitialTaken", err)
 	}
 
-	if err := repo.Update(ctx, created.ID, "Zedd", "amber"); err != nil {
-		t.Fatal(err)
+	saved, err := repo.Update(ctx, created.ID, "Zedd", "amber")
+	if err != nil || saved.ID != created.ID || saved.Name != "Zedd" || saved.Initial != "Z" || saved.Color != "amber" {
+		t.Fatalf("saved person %+v, err %v", saved, err)
+	}
+	if got, err := repo.GetByID(ctx, created.ID); err != nil || *got != *saved {
+		t.Fatalf("persisted person %+v, err %v", got, err)
 	}
 	people, err := repo.GetAll(ctx)
 	if err != nil {
@@ -42,7 +46,7 @@ func TestPersonRepositoryManagesPeople(t *testing.T) {
 	if !found {
 		t.Fatal("created person missing from GetAll")
 	}
-	if err := repo.Update(ctx, uuid.New(), "Nobody", "rose"); !errors.Is(err, ErrPersonNotFound) {
+	if _, err := repo.Update(ctx, uuid.New(), "Nobody", "rose"); !errors.Is(err, ErrPersonNotFound) {
 		t.Fatalf("update unknown: got %v, want ErrPersonNotFound", err)
 	}
 

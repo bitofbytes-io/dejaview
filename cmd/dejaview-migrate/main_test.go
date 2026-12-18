@@ -24,14 +24,15 @@ func TestRunAppliesMigrations(t *testing.T) {
 	defer cancel()
 	admin, schema, databaseURL := testSchema(ctx, t)
 
+	provider := migrationProvider(t, databaseURL)
 	for range 2 {
 		if err := run(ctx, databaseURL); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if version := gooseVersion(ctx, t, admin, schema); version < 13 {
-		t.Fatalf("goose version = %d, want at least 13", version)
+	if version, want := gooseVersion(ctx, t, admin, schema), latestVersion(t, provider); version != want {
+		t.Fatalf("goose version = %d, want %d", version, want)
 	}
 	var hasColor bool
 	if err := admin.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
@@ -50,19 +51,7 @@ func TestRunUpgradesExistingDatabase(t *testing.T) {
 	defer cancel()
 	admin, schema, databaseURL := testSchema(ctx, t)
 
-	db, err := sql.Open("pgx", databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
+	provider := migrationProvider(t, databaseURL)
 	if _, err := provider.UpTo(ctx, 12); err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +68,8 @@ func TestRunUpgradesExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if version := gooseVersion(ctx, t, admin, schema); version < 13 {
-		t.Fatalf("goose version = %d, want at least 13", version)
+	if version, want := gooseVersion(ctx, t, admin, schema), latestVersion(t, provider); version != want {
+		t.Fatalf("goose version = %d, want %d", version, want)
 	}
 	if after := personNames(ctx, t, admin, schema); !maps.Equal(before, after) {
 		t.Fatalf("persons changed during upgrade: before %v, after %v", before, after)
@@ -112,6 +101,33 @@ func TestRunRequiresDatabaseURL(t *testing.T) {
 
 // testSchema creates a throwaway schema and returns an admin connection, the
 // schema name, and a database URL whose search_path points at it.
+func migrationProvider(t *testing.T, databaseURL string) *goose.Provider {
+	t.Helper()
+	db, err := sql.Open("pgx", databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return provider
+}
+
+func latestVersion(t *testing.T, provider *goose.Provider) int64 {
+	t.Helper()
+	sources := provider.ListSources()
+	if len(sources) == 0 {
+		t.Fatal("no embedded migrations")
+	}
+	return sources[len(sources)-1].Version
+}
+
 func testSchema(ctx context.Context, t *testing.T) (*pgx.Conn, string, string) {
 	t.Helper()
 	databaseURL := os.Getenv("DEJAVIEW_TEST_DATABASE_URL")
@@ -180,24 +196,8 @@ func TestMigrationsRoundTrip(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	admin, schema, databaseURL := testSchema(ctx, t)
-	db, err := sql.Open("pgx", databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sources := provider.ListSources()
-	if len(sources) == 0 {
-		t.Fatal("no embedded migrations")
-	}
-	latest := sources[len(sources)-1].Version
+	provider := migrationProvider(t, databaseURL)
+	latest := latestVersion(t, provider)
 
 	assertVersion := func(want int64) {
 		t.Helper()
@@ -240,13 +240,32 @@ func TestMigrationsRoundTrip(t *testing.T) {
 		assertVersion(latest)
 		assertSchema(true)
 		assertPickerDeleteSetsNull(ctx, t, admin, schema)
+		assertPositionIndexes(ctx, t, admin, schema, false)
 		if pass == 1 {
+			if _, err := provider.DownTo(ctx, 15); err != nil {
+				t.Fatal(err)
+			}
+			assertPositionIndexes(ctx, t, admin, schema, true)
 			if _, err := provider.DownTo(ctx, 0); err != nil {
 				t.Fatalf("DownTo(0): %v", err)
 			}
 			assertVersion(0)
 			assertSchema(false)
 		}
+	}
+}
+
+func assertPositionIndexes(ctx context.Context, t *testing.T, admin *pgx.Conn, schema string, wantLegacy bool) {
+	t.Helper()
+	var unique, legacy bool
+	if err := admin.QueryRow(ctx, `SELECT
+		bool_or(indexname = 'entries_group_position_unique' AND indexdef LIKE 'CREATE UNIQUE INDEX%'),
+		bool_or(indexname = 'idx_entries_group_position')
+		FROM pg_indexes WHERE schemaname = $1 AND tablename = 'entries'`, schema).Scan(&unique, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if !unique || legacy != wantLegacy {
+		t.Fatalf("position indexes: unique=%v legacy=%v, want true/%v", unique, legacy, wantLegacy)
 	}
 }
 

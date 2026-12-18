@@ -12,7 +12,7 @@ import (
 // between their scores, and the correlation of their scores. Every shared
 // rating counts, not only family-rated movies, since a pair needs just their
 // own two scores. PersonA sorts before PersonB.
-func (r *StatsRepository) GetTastePairs(ctx context.Context) ([]model.TastePair, error) {
+func (r StatsQueries) GetTastePairs(ctx context.Context) ([]model.TastePair, error) {
 	query := `
 		SELECT a.person_id, b.person_id, COUNT(*),
 			AVG(ABS(a.score - b.score)),
@@ -22,7 +22,7 @@ func (r *StatsRepository) GetTastePairs(ctx context.Context) ([]model.TastePair,
 		GROUP BY a.person_id, b.person_id
 		ORDER BY a.person_id, b.person_id`
 
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.db.Query(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("get taste pairs: %w", err)
 	}
@@ -41,7 +41,7 @@ func (r *StatsRepository) GetTastePairs(ctx context.Context) ([]model.TastePair,
 }
 
 // GetSummaryStats returns the compact family totals displayed at the bottom of the page.
-func (r *StatsRepository) GetSummaryStats(ctx context.Context) (totalWatched, totalRuntime, fullyRatedCount int, err error) {
+func (r StatsQueries) GetSummaryStats(ctx context.Context) (totalWatched, totalRuntime, fullyRatedCount int, err error) {
 	query := `
 		SELECT
 			(SELECT COUNT(*) FROM entries),
@@ -54,7 +54,7 @@ func (r *StatsRepository) GetSummaryStats(ctx context.Context) (totalWatched, to
 				` + fullyRated + `
 			) fully_rated)`
 
-	err = r.pool.QueryRow(ctx, query).Scan(&totalWatched, &totalRuntime, &fullyRatedCount)
+	err = r.db.QueryRow(ctx, query).Scan(&totalWatched, &totalRuntime, &fullyRatedCount)
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("get summary stats: %w", err)
 	}

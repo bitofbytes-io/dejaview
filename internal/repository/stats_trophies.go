@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/google/uuid"
 )
 
 // GetAdvantageHolder returns the person who picked last in the group before
@@ -14,7 +13,7 @@ import (
 // group number is skipped. Before a second group exists it returns nil and 0;
 // a previous group with no picker for its last entry returns nil and the
 // group number.
-func (r *StatsRepository) GetAdvantageHolder(ctx context.Context) (*model.Person, int, error) {
+func (r StatsQueries) GetAdvantageHolder(ctx context.Context) (*model.Person, int, error) {
 	query := `
 		WITH previous AS (
 			SELECT MAX(group_number) AS group_number
@@ -33,22 +32,18 @@ func (r *StatsRepository) GetAdvantageHolder(ctx context.Context) (*model.Person
 		LEFT JOIN persons p ON p.id = last_pick.picked_by_person_id`
 
 	var prevGroup *int
-	var personID *uuid.UUID
-	var initial, name, color *string
-	if err := r.pool.QueryRow(ctx, query).Scan(&prevGroup, &personID, &initial, &name, &color); err != nil {
+	var picker nullablePerson
+	if err := r.db.QueryRow(ctx, query).Scan(&prevGroup, &picker.id, &picker.initial, &picker.name, &picker.color); err != nil {
 		return nil, 0, fmt.Errorf("get advantage holder: %w", err)
 	}
 	if prevGroup == nil || *prevGroup < 1 {
 		return nil, 0, nil
 	}
-	if personID == nil || initial == nil || name == nil || color == nil {
-		return nil, *prevGroup, nil
-	}
-	return &model.Person{ID: *personID, Initial: *initial, Name: *name, Color: *color}, *prevGroup, nil
+	return picker.person(), *prevGroup, nil
 }
 
 // GetTrophyStats returns the three straightforward metrics used by the Trophy Room.
-func (r *StatsRepository) GetTrophyStats(ctx context.Context) ([]model.TrophyStats, error) {
+func (r StatsQueries) GetTrophyStats(ctx context.Context) ([]model.TrophyStats, error) {
 	query := `
 		WITH entry_scores AS (
 			SELECT entry_id, AVG(score) AS average_rating,
@@ -106,7 +101,7 @@ func (r *StatsRepository) GetTrophyStats(ctx context.Context) ([]model.TrophySta
 		LEFT JOIN rating_gaps gap ON gap.person_id = p.id
 		ORDER BY p.name`
 
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.db.Query(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("get trophy stats: %w", err)
 	}
