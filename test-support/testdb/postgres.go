@@ -27,6 +27,25 @@ func Open(t *testing.T) (context.Context, *pgxpool.Pool) {
 // OpenWithParams applies session settings such as timezone to every connection.
 func OpenWithParams(t *testing.T, params map[string]string) (context.Context, *pgxpool.Pool) {
 	t.Helper()
+	ctx, pool, provider := openSchema(t, params)
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, pool
+}
+
+// OpenAt prepares a historical schema and returns the provider for upgrades.
+func OpenAt(t *testing.T, version int64) (context.Context, *pgxpool.Pool, *goose.Provider) {
+	t.Helper()
+	ctx, pool, provider := openSchema(t, nil)
+	if _, err := provider.UpTo(ctx, version); err != nil {
+		t.Fatal(err)
+	}
+	return ctx, pool, provider
+}
+
+func openSchema(t *testing.T, params map[string]string) (context.Context, *pgxpool.Pool, *goose.Provider) {
+	t.Helper()
 	databaseURL := os.Getenv("DEJAVIEW_TEST_DATABASE_URL")
 	if databaseURL == "" {
 		t.Skip("DEJAVIEW_TEST_DATABASE_URL is not set")
@@ -64,20 +83,16 @@ func OpenWithParams(t *testing.T, params map[string]string) (context.Context, *p
 	}
 	t.Cleanup(pool.Close)
 	db := stdlib.OpenDBFromPool(pool)
-	defer func() {
+	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Up(ctx); err != nil {
-		t.Fatal(err)
-	}
-
 	testCtx, stop := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(stop)
-	return testCtx, pool
+	return testCtx, pool, provider
 }

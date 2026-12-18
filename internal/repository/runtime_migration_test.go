@@ -58,8 +58,12 @@ func TestNormalizeUnknownRuntimeMigrationPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, stat := range stats {
-		if stat.Person.ID == picker && (stat.PicksWithKnownRuntime != 1 || stat.TotalRuntimePicked != 125) {
-			t.Fatalf("marathon runtime=%d picks=%d, want 125/1", stat.TotalRuntimePicked, stat.PicksWithKnownRuntime)
+		if stat.Person.ID == picker {
+			if stat.PicksWithKnownRuntime != 1 || stat.TotalRuntimePicked != 125 {
+				t.Fatalf("marathon runtime=%d picks=%d, want 125/1", stat.TotalRuntimePicked, stat.PicksWithKnownRuntime)
+			}
+			return
 		}
 	}
+	t.Fatalf("missing picker %s in trophy stats", picker)
 }

@@ -1,15 +1,15 @@
 package repository
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestEntryRejectsStaleDashboardVersionPostgres(t *testing.T) {
@@ -54,93 +54,110 @@ func TestEntryRejectsStaleDashboardVersionPostgres(t *testing.T) {
 	}
 }
 
-func TestEntryHistoricalCapacityPostgres(t *testing.T) {
-	for _, operation := range []string{"delete first", "move first", "rollback", "delete part of first", "delete middle", "delete only group"} {
-		t.Run(operation, func(t *testing.T) {
-			ctx, pool := testdb.Open(t)
-			repo := NewEntryRepository(pool)
-			first := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Historical"), 1)
-			secondSize := 9
-			if operation == "move first" {
-				secondSize = 8
-			}
-			if operation != "delete only group" {
-				for i := 0; i < secondSize; i++ {
-					createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Normal"), 2)
-				}
-			}
-			wantCapacity, wantVersion := 8, int64(0)
-			switch operation {
-			case "delete first", "delete only group":
-				if err := repo.Delete(ctx, first.ID); err != nil {
-					t.Fatal(err)
-				}
-				wantCapacity, wantVersion = 9, 1
-			case "move first", "rollback":
-				target := 2
-				input := model.UpdateEntryInput{GroupNumber: &target}
-				if operation == "rollback" {
-					unknown := uuid.New()
-					input.PickedByPersonID = &unknown
-				}
-				err := repo.Update(ctx, first.ID, input)
-				if operation == "rollback" {
-					if !errors.Is(err, ErrPersonNotFound) {
-						t.Fatalf("rollback: %v", err)
-					}
-				} else {
-					if err != nil {
-						t.Fatal(err)
-					}
-					wantCapacity, wantVersion = 9, 1
-				}
-			case "delete part of first":
-				createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Other historical"), 1)
-				if err := repo.Delete(ctx, first.ID); err != nil {
-					t.Fatal(err)
-				}
-			case "delete middle":
-				middle := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Middle"), 3)
-				createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Last"), 4)
-				if err := repo.Delete(ctx, middle.ID); err != nil {
-					t.Fatal(err)
-				}
-				wantVersion = 1
-			}
-			entries, state, err := repo.ListDashboard(ctx)
-			if err != nil || state.Capacity(1) != wantCapacity || state.Capacity(2) != 9 || state.Version != wantVersion {
-				t.Fatalf("dashboard state %+v, err=%v; want capacity=%d version=%d", state, err, wantCapacity, wantVersion)
-			}
-			if operation == "delete first" || operation == "move first" {
-				if len(entries) != 9 {
-					t.Fatalf("compacted first group contains %d movies, want 9", len(entries))
-				}
-				for _, entry := range entries {
-					if entry.GroupNumber != 1 {
-						t.Fatalf("group %d was not compacted to 1", entry.GroupNumber)
-					}
-				}
-			}
-			if operation == "delete only group" {
-				createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "New collection"), 1)
-				state, err = repo.GroupState(ctx)
-				if err != nil || state.Capacity(1) != 9 {
-					t.Fatalf("new collection restored historical capacity: %+v, %v", state, err)
-				}
-			}
-		})
+// groupFixture keeps group operations visible in the test while sharing setup.
+type groupFixture struct {
+	t    *testing.T
+	ctx  context.Context
+	pool *pgxpool.Pool
+	repo *EntryRepository
+}
+
+func newGroupFixture(t *testing.T) groupFixture {
+	t.Helper()
+	ctx, pool := testdb.Open(t)
+	return groupFixture{t, ctx, pool, NewEntryRepository(pool)}
+}
+
+func (f groupFixture) add(group int) uuid.UUID {
+	f.t.Helper()
+	movie := insertTestMovie(f.t, f.ctx, f.pool, "Pick")
+	return createTestEntry(f.t, f.ctx, f.repo, movie, group).ID
+}
+
+func (f groupFixture) remove(id uuid.UUID) {
+	f.t.Helper()
+	if err := f.repo.Delete(f.ctx, id); err != nil {
+		f.t.Fatal(err)
 	}
+}
+
+func (f groupFixture) checkState(capacity int, version int64) []*model.Entry {
+	f.t.Helper()
+	entries, state, err := f.repo.ListDashboard(f.ctx)
+	if err != nil || state.Capacity(1) != capacity || state.Capacity(2) != 9 || state.Version != version {
+		f.t.Fatalf("dashboard state %+v, err=%v, want capacity=%d version=%d", state, err, capacity, version)
+	}
+	return entries
+}
+
+func TestEntryHistoricalCapacityPostgres(t *testing.T) {
+	seed := func(t *testing.T, size int) (groupFixture, uuid.UUID) {
+		t.Helper()
+		f := newGroupFixture(t)
+		first := f.add(1)
+		for range size {
+			f.add(2)
+		}
+		return f, first
+	}
+	checkCompacted := func(t *testing.T, f groupFixture) {
+		t.Helper()
+		entries := f.checkState(9, 1)
+		if len(entries) != 9 {
+			t.Fatalf("compacted first group contains %d movies, want 9", len(entries))
+		}
+		for _, entry := range entries {
+			if entry.GroupNumber != 1 {
+				t.Fatalf("group %d was not compacted to 1", entry.GroupNumber)
+			}
+		}
+	}
+	t.Run("delete first", func(t *testing.T) {
+		f, first := seed(t, 9)
+		f.remove(first)
+		checkCompacted(t, f)
+	})
+	t.Run("move first", func(t *testing.T) {
+		f, first := seed(t, 8)
+		if err := f.repo.Update(f.ctx, first, model.UpdateEntryInput{GroupNumber: new(2)}); err != nil {
+			t.Fatal(err)
+		}
+		checkCompacted(t, f)
+	})
+	t.Run("rollback", func(t *testing.T) {
+		f, first := seed(t, 9)
+		err := f.repo.Update(f.ctx, first, model.UpdateEntryInput{GroupNumber: new(2), PickedByPersonID: new(uuid.New())})
+		if !errors.Is(err, ErrPersonNotFound) {
+			t.Fatalf("rollback: %v", err)
+		}
+		f.checkState(8, 0)
+	})
+	t.Run("delete part of first", func(t *testing.T) {
+		f, first := seed(t, 9)
+		f.add(1)
+		f.remove(first)
+		f.checkState(8, 0)
+	})
+	t.Run("delete middle", func(t *testing.T) {
+		f, _ := seed(t, 9)
+		middle := f.add(3)
+		f.add(4)
+		f.remove(middle)
+		f.checkState(8, 1)
+	})
+	t.Run("delete only group", func(t *testing.T) {
+		f, first := seed(t, 0)
+		f.remove(first)
+		f.checkState(9, 1)
+		f.add(1)
+		f.checkState(9, 1)
+	})
 }
 
 // Build the pre-015 schema with legal legacy gaps, then apply the actual Up
 // migration. A later compaction must not give a normal group the historical
 // eight-pick capacity just because its display number becomes 1.
 func TestEntryGroupStateLegacyUpgradePostgres(t *testing.T) {
-	migration, err := os.ReadFile("../../migrations/015_add_entry_group_state.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sections := strings.SplitN(string(migration), "-- +goose Down", 2)
 	for _, tc := range []struct {
 		name                       string
 		firstGroup, size, capacity int
@@ -150,11 +167,7 @@ func TestEntryGroupStateLegacyUpgradePostgres(t *testing.T) {
 		{"fresh database", 0, 0, 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, pool := testdb.Open(t)
-			// 015 only adds this state table; its Down leaves the pre-upgrade schema.
-			if _, err := pool.Exec(ctx, sections[1]); err != nil {
-				t.Fatal(err)
-			}
+			ctx, pool, provider := testdb.OpenAt(t, 14)
 			for i := 0; i < tc.size; i++ {
 				insertTestEntry(t, ctx, pool, insertTestMovie(t, ctx, pool, "Legacy pick"), tc.firstGroup)
 			}
@@ -165,7 +178,7 @@ func TestEntryGroupStateLegacyUpgradePostgres(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := pool.Exec(ctx, sections[0]); err != nil {
+			if _, err := provider.UpTo(ctx, 15); err != nil {
 				t.Fatal(err)
 			}
 			repo := NewEntryRepository(pool)

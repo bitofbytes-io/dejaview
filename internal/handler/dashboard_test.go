@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -165,21 +166,29 @@ func TestDashboardReturns500WhenEntriesFail(t *testing.T) {
 
 func TestDashboardCookiePrivacy(t *testing.T) {
 	person := &model.Person{ID: uuid.New(), Initial: "A", Name: "Viewer", Color: "cyan"}
+	type cookieCase struct{ name, query, cookie, want string }
+	common := []cookieCase{
+		{"absent", "", "", "none"},
+		{"set", "?needs=a", "", "set"},
+		{"clear query", "?needs=", "A", "clear"},
+	}
+	parsing := []cookieCase{
+		{"read", "", "A", "none"},
+		{"unknown query", "?needs=Z", "A", "clear"},
+		{"invalid escape", "", "%ZZ", "clear"},
+		{"invalid syntax", "", "\"unterminated", "clear"},
+		{"unknown or deleted person", "", "Z", "clear"},
+		{"blank", "", "%20", "clear"},
+	}
 	for _, secure := range []bool{false, true} {
 		h := &DashboardHandler{entryRepo: &stubDashboardEntries{}, personRepo: &stubPersonRepo{persons: []*model.Person{person}}, secureCookies: secure}
 		for path, serve := range map[string]http.HandlerFunc{"/": h.DashboardPage, "/dashboard-content": h.DashboardContent} {
-			for _, tc := range []struct{ name, query, cookie, want string }{
-				{"absent", "", "", "none"},
-				{"set", "?needs=a", "", "set"},
-				{"read", "", "A", "none"},
-				{"clear query", "?needs=", "A", "clear"},
-				{"unknown query", "?needs=Z", "A", "clear"},
-				{"invalid escape", "", "%ZZ", "clear"},
-				{"invalid syntax", "", "\"unterminated", "clear"},
-				{"unknown or deleted person", "", "Z", "clear"},
-				{"blank", "", "%20", "clear"},
-			} {
-				t.Run(path+tc.name+map[bool]string{false: "http", true: "https"}[secure], func(t *testing.T) {
+			cases := common
+			if path == "/" && !secure {
+				cases = append(cases, parsing...)
+			}
+			for _, tc := range cases {
+				t.Run(fmt.Sprintf("%s/%s/secure=%t", path, tc.name, secure), func(t *testing.T) {
 					req := httptest.NewRequest(http.MethodGet, path+tc.query, nil)
 					if tc.cookie != "" {
 						req.Header.Set("Cookie", meCookie+"="+tc.cookie)

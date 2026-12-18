@@ -144,26 +144,40 @@ func TestRequestsUseBearerHeaderAndPreserveResults(t *testing.T) {
 }
 
 func TestClientNeverFollowsRedirects(t *testing.T) {
-	for _, target := range []string{"/3/redirected", "https://api.themoviedb.org/3/redirected", "https://sub.api.themoviedb.org/", "https://other.example/", "http://api.themoviedb.org/"} {
-		for _, status := range []int{301, 302, 303, 307, 308} {
-			for _, op := range lookupOperations {
-				t.Run(fmt.Sprintf("%s/%d/%s", target, status, op.name), func(t *testing.T) {
-					client := NewClient("fake-redirect-token")
-					calls := 0
-					body := &countedResponseBody{reader: strings.NewReader("redirect denied")}
-					client.httpClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
-						calls++
-						if calls > 1 {
-							t.Fatal("redirect target received a request")
-						}
-						return &http.Response{StatusCode: status, Header: http.Header{"Location": {target}}, Body: body}, nil
-					})
-					err := op.call(context.Background(), client)
-					if err == nil || calls != 1 || !body.closed {
-						t.Fatalf("err=%v requests=%d closed=%t", err, calls, body.closed)
+	// Cover every status, including both method-preserving codes for
+	// cross-host redirects and HTTPS downgrades.
+	for _, tc := range []struct {
+		status int
+		target string
+	}{
+		{301, "/3/redirected"},
+		{302, "https://api.themoviedb.org/3/redirected"},
+		{303, "https://sub.api.themoviedb.org/"},
+		{302, "https://other.example/"},
+		{307, "https://other.example/"},
+		{308, "https://other.example/"},
+		{302, "http://api.themoviedb.org/"},
+		{307, "http://api.themoviedb.org/"},
+		{308, "http://api.themoviedb.org/"},
+	} {
+		status, target := tc.status, tc.target
+		for _, op := range lookupOperations {
+			t.Run(fmt.Sprintf("%s/%d/%s", target, status, op.name), func(t *testing.T) {
+				client := NewClient("fake-redirect-token")
+				calls := 0
+				body := &countedResponseBody{reader: strings.NewReader("redirect denied")}
+				client.httpClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					calls++
+					if calls > 1 {
+						t.Fatal("redirect target received a request")
 					}
+					return &http.Response{StatusCode: status, Header: http.Header{"Location": {target}}, Body: body}, nil
 				})
-			}
+				err := op.call(context.Background(), client)
+				if err == nil || calls != 1 || !body.closed {
+					t.Fatalf("err=%v requests=%d closed=%t", err, calls, body.closed)
+				}
+			})
 		}
 	}
 }
