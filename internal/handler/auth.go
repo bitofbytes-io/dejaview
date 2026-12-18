@@ -62,7 +62,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	redirectURL := r.PostForm.Get("redirect")
+	redirectURL := r.FormValue("redirect")
 	if !isValidRedirect(redirectURL) {
 		redirectURL = ""
 	}

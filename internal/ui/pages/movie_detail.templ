@@ -32,7 +32,7 @@ templ MovieDetailPage(entry *model.Entry, persons []*model.Person, isAuthenticat
 				<!-- Poster column: poster and group card -->
 				<div class="detail-col">
 					<div class="detail-poster">
-						@components.Poster(entry.Movie, "")
+						@components.Poster(entry.Movie, false)
 					</div>
 
 					<!-- Group & Actions (last on phones) -->

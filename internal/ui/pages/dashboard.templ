@@ -202,11 +202,7 @@ templ GroupSection(data DashboardData, group GroupData, shown []*model.Entry) {
 
 		<div class={ "poster-grid", templ.KV("sortable-grid", sortable) } data-group={ strconv.Itoa(group.Number) }>
 			for _, entry := range shown {
-				if sortable {
-					@components.DraggablePosterCard(entry, data.Persons)
-				} else {
-					@components.PosterCard(entry, data.Persons)
-				}
+				@components.PosterCard(entry, data.Persons, sortable)
 			}
 		</div>
 	</section>

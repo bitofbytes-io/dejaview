@@ -26,11 +26,14 @@ func TestLoginSetsSignedSessionCookie(t *testing.T) {
 
 	form := url.Values{}
 	form.Set("api_key", "secret")
-	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/login?redirect=/stats", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
 
 	handler.Login(recorder, req)
+	if got := recorder.Header().Get("Location"); got != "/stats" {
+		t.Fatalf("lost query destination, redirected to %q", got)
+	}
 
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("expected status %d, got %d", http.StatusSeeOther, recorder.Code)

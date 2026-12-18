@@ -13,7 +13,7 @@ func TestDashboardControls(t *testing.T) {
 	other := &model.Entry{
 		ID:          uuid.New(),
 		GroupNumber: 2,
-		Movie:       &model.Movie{Title: "Alien"},
+		Movie:       &model.Movie{Title: "Alien", PosterURL: new("/alien.jpg")},
 		Ratings: []*model.Rating{
 			{PersonID: ana.ID, Person: ana, Score: 6},
 			{PersonID: ben.ID, Person: ben, Score: 7},
@@ -25,7 +25,7 @@ func TestDashboardControls(t *testing.T) {
 	}
 	filter := RatingFilter{Waiting: []Waiting{{Person: ben, Count: 1}}}
 	addMovie := []string{"Add movie", `id="movie-search"`, `id="add-group-select"`, "/api/tmdb/search", `id="search-results"`}
-	reorder := []string{"sortable-grid", "draggable-item", `draggable="true"`, "Drag to reorder"}
+	reorder := []string{"sortable-grid", "draggable-item", `draggable="true"`, `draggable="false"`, "Drag to reorder"}
 
 	data := DashboardData{Groups: groups, Persons: persons, CurrentGroup: 2, Filter: filter}
 	visitor := render(t, DashboardContent(data))
