@@ -197,35 +197,43 @@ func TestDashboardCookiePrivacy(t *testing.T) {
 					rec.Header().Add("Vary", "Accept-Encoding")
 					rec.Header().Set("X-Preserved", "yes")
 					serve(rec, req)
-					if rec.Header().Get("Cache-Control") != "private, no-store" {
-						t.Fatal("missing private cache policy")
-					}
-					vary := strings.Join(rec.Header().Values("Vary"), ",")
-					if !strings.Contains(vary, "Cookie") || !strings.Contains(vary, "Accept-Encoding") || rec.Header().Get("X-Preserved") != "yes" {
-						t.Fatalf("headers not preserved: %v", rec.Header())
-					}
-					cookies := rec.Result().Cookies()
-					if tc.want == "none" {
-						if len(cookies) != 0 {
-							t.Fatalf("unexpected cookie: %v", cookies)
-						}
-						return
-					}
-					if len(cookies) != 1 {
-						t.Fatalf("cookies = %v", cookies)
-					}
-					c := cookies[0]
-					if c.Name != meCookie || c.Path != "/" || !c.HttpOnly || c.Secure != secure || c.SameSite != http.SameSiteLaxMode {
-						t.Fatalf("cookie flags: %+v", c)
-					}
-					if tc.want == "clear" && (c.Value != "" || c.MaxAge != -1) {
-						t.Fatalf("not cleared: %+v", c)
-					}
-					if tc.want == "set" && (c.Value != "A" || c.MaxAge != meCookieMaxAge) {
-						t.Fatalf("not set: %+v", c)
-					}
+					assertDashboardResponse(t, rec.Result(), secure, tc.want)
 				})
 			}
 		}
+	}
+}
+
+func assertDashboardResponse(t *testing.T, res *http.Response, secure bool, want string) {
+	t.Helper()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("dashboard returned %d", res.StatusCode)
+	}
+	if res.Header.Get("Cache-Control") != "private, no-store" {
+		t.Fatal("missing private cache policy")
+	}
+	vary := strings.Join(res.Header.Values("Vary"), ",")
+	if !strings.Contains(vary, "Cookie") || !strings.Contains(vary, "Accept-Encoding") || res.Header.Get("X-Preserved") != "yes" {
+		t.Fatalf("headers not preserved: %v", res.Header)
+	}
+	cookies := res.Cookies()
+	if want == "none" {
+		if len(cookies) != 0 {
+			t.Fatalf("unexpected cookie: %v", cookies)
+		}
+		return
+	}
+	if len(cookies) != 1 {
+		t.Fatalf("cookies = %v", cookies)
+	}
+	c := cookies[0]
+	if c.Name != meCookie || c.Path != "/" || !c.HttpOnly || c.Secure != secure || c.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("cookie flags: %+v", c)
+	}
+	if want == "clear" && (c.Value != "" || c.MaxAge != -1) {
+		t.Fatalf("not cleared: %+v", c)
+	}
+	if want == "set" && (c.Value != "A" || c.MaxAge != meCookieMaxAge) {
+		t.Fatalf("not set: %+v", c)
 	}
 }

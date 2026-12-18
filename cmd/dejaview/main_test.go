@@ -52,7 +52,7 @@ func TestServeShutsDownWhenContextDone(t *testing.T) {
 	}
 	url := "http://" + addr + "/"
 
-	waitForStatus(t, client, url, http.StatusNoContent, done)
+	waitForNoContent(t, client, url, done)
 
 	cancel()
 	waitForServe(t, done)
@@ -76,15 +76,15 @@ func freeAddr(t *testing.T) string {
 	return addr
 }
 
-func waitForStatus(t *testing.T, client *http.Client, url string, want int, done <-chan error) {
+func waitForNoContent(t *testing.T, client *http.Client, url string, done <-chan error) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		resp, err := client.Get(url)
 		if err == nil {
 			_ = resp.Body.Close()
-			if resp.StatusCode != want {
-				t.Fatalf("GET %s: status %d, want %d", url, resp.StatusCode, want)
+			if resp.StatusCode != http.StatusNoContent {
+				t.Fatalf("GET %s: status %d, want %d", url, resp.StatusCode, http.StatusNoContent)
 			}
 			return
 		}
@@ -131,8 +131,8 @@ func TestServeRunsMetricsServer(t *testing.T) {
 		Timeout:   time.Second,
 		Transport: &http.Transport{DisableKeepAlives: true},
 	}
-	waitForStatus(t, client, "http://"+appAddr+"/", http.StatusNoContent, done)
-	waitForStatus(t, client, "http://"+metricsAddr+"/metrics", http.StatusNoContent, done)
+	waitForNoContent(t, client, "http://"+appAddr+"/", done)
+	waitForNoContent(t, client, "http://"+metricsAddr+"/metrics", done)
 
 	cancel()
 	waitForServe(t, done)
@@ -162,7 +162,7 @@ func TestServePublicPortWinsOverMetrics(t *testing.T) {
 		Timeout:   time.Second,
 		Transport: &http.Transport{DisableKeepAlives: true},
 	}
-	waitForStatus(t, client, "http://"+addr+"/", http.StatusNoContent, done)
+	waitForNoContent(t, client, "http://"+addr+"/", done)
 
 	cancel()
 	waitForServe(t, done)
@@ -192,7 +192,7 @@ func TestServeIgnoresMetricsBindFailure(t *testing.T) {
 		Timeout:   time.Second,
 		Transport: &http.Transport{DisableKeepAlives: true},
 	}
-	waitForStatus(t, client, "http://"+appAddr+"/", http.StatusNoContent, done)
+	waitForNoContent(t, client, "http://"+appAddr+"/", done)
 
 	cancel()
 	waitForServe(t, done)

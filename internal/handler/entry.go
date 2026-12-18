@@ -74,19 +74,17 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, ok := r.Form["picked_by_person_id"]; ok {
-		pickedByStr := r.FormValue("picked_by_person_id")
-		if pickedByStr == "" {
-			nilID := uuid.Nil
-			input.PickedByPersonID = &nilID
-		} else {
-			pickedByID, err := uuid.Parse(pickedByStr)
+		// An omitted picker is unchanged. A submitted blank clears it.
+		pickedByID := uuid.Nil
+		if pickedByStr := r.FormValue("picked_by_person_id"); pickedByStr != "" {
+			pickedByID, err = uuid.Parse(pickedByStr)
 			if err != nil {
 				slog.Warn("invalid picked_by_person_id", "error", err, "picked_by_person_id", pickedByStr, "entry_id", entryID)
 				http.Error(w, "Invalid picked_by_person_id", http.StatusBadRequest)
 				return
 			}
-			input.PickedByPersonID = &pickedByID
 		}
+		input.PickedByPersonID = &pickedByID
 	}
 
 	err = h.entryRepo.Update(ctx, entryID, input)

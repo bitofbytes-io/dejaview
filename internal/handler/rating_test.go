@@ -91,11 +91,11 @@ func TestSaveRatings(t *testing.T) {
 	untouched := form.Encode()
 
 	setRating(deleted, "7.0", "")
-	setRating(added, "", "8.5")
+	setRating(added, "", "8.4")
 	setRating(updated, "5.0", "7.5")
 	edits := []model.RatingChange{
 		{PersonID: deleted},
-		{PersonID: added, Score: new(8.5)},
+		{PersonID: added, Score: new(8.4)},
 		{PersonID: updated, Score: new(7.5)},
 	}
 	for _, tc := range []struct {

@@ -154,9 +154,9 @@ func parseRatingChanges(form url.Values) ([]model.RatingChange, error) {
 		original := "original[" + personID.String() + "]"
 		change := model.RatingChange{PersonID: personID}
 		if value := strings.TrimSpace(values[0]); value != "" {
-			score, err := strconv.ParseFloat(value, 64)
-			if err != nil || math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 10 || math.Round(score*10) != score*10 {
-				return nil, errors.New("ratings must be from 0 to 10 in tenths")
+			score, err := parseScore(value)
+			if err != nil {
+				return nil, err
 			}
 			if previous, err := strconv.ParseFloat(form.Get(original), 64); err == nil && previous == score {
 				continue
@@ -170,4 +170,12 @@ func parseRatingChanges(form url.Values) ([]model.RatingChange, error) {
 	// Stable locking order also avoids deadlocks between overlapping submissions.
 	slices.SortFunc(changes, func(a, b model.RatingChange) int { return bytes.Compare(a.PersonID[:], b.PersonID[:]) })
 	return changes, nil
+}
+
+func parseScore(value string) (float64, error) {
+	score, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(score) || score < 0 || score > 10 || math.Round(score*10) != score*10 {
+		return 0, errors.New("ratings must be from 0 to 10 in tenths")
+	}
+	return score, nil
 }

@@ -111,14 +111,15 @@ func runtimeValue(winners []*model.Person, minutes int) string {
 	return fmt.Sprintf("%s of picks", model.FormatRuntime(minutes))
 }
 
+type genreTotal struct {
+	ratingTotal float64
+	movies      int
+}
+
 // GenreSpotlight turns per-picker genre tallies into each person's
 // most-picked genre, the genre the family rates highest, and the Genre
 // Loyalist trophy for whoever concentrates their picks in one genre the most.
 func GenreSpotlight(stats []model.GenrePickStat) model.GenreSpotlight {
-	type genreTotal struct {
-		ratingTotal float64
-		movies      int
-	}
 	var order []uuid.UUID
 	favorites := map[uuid.UUID]model.PickerGenre{}
 	totals := map[string]genreTotal{}
@@ -148,29 +149,6 @@ func GenreSpotlight(stats []model.GenrePickStat) model.GenreSpotlight {
 		pickerGenres = append(pickerGenres, favorites[id])
 	}
 
-	best := math.Inf(-1)
-	for _, total := range totals {
-		if total.movies >= minFavoriteGenreMovies {
-			best = max(best, total.ratingTotal/float64(total.movies))
-		}
-	}
-	var familyFavorite *model.GenreRating
-	for genre, total := range totals {
-		if total.movies < minFavoriteGenreMovies {
-			continue
-		}
-		candidate := model.GenreRating{
-			Genre: genre, AverageRating: total.ratingTotal / float64(total.movies), Movies: total.movies,
-		}
-		if !nearlyEqual(candidate.AverageRating, best) {
-			continue
-		}
-		if familyFavorite == nil || candidate.Movies > familyFavorite.Movies ||
-			(candidate.Movies == familyFavorite.Movies && candidate.Genre < familyFavorite.Genre) {
-			familyFavorite = &candidate
-		}
-	}
-
 	winners, share := maxWinners(pickerGenres,
 		func(pick model.PickerGenre) *model.Person { return pick.Person },
 		func(pick model.PickerGenre) bool { return pick.TaggedPicks >= minLoyalistPicks },
@@ -187,7 +165,33 @@ func GenreSpotlight(stats []model.GenrePickStat) model.GenreSpotlight {
 		loyalist.Value = fmt.Sprintf("%.0f%% of picks in one genre", share*100)
 	}
 
-	return model.GenreSpotlight{PickerGenres: pickerGenres, FamilyFavorite: familyFavorite, Loyalist: loyalist}
+	return model.GenreSpotlight{PickerGenres: pickerGenres, FamilyFavorite: familyFavorite(totals), Loyalist: loyalist}
+}
+
+func familyFavorite(totals map[string]genreTotal) *model.GenreRating {
+	best := math.Inf(-1)
+	for _, total := range totals {
+		if total.movies >= minFavoriteGenreMovies {
+			best = max(best, total.ratingTotal/float64(total.movies))
+		}
+	}
+	var favorite *model.GenreRating
+	for genre, total := range totals {
+		if total.movies < minFavoriteGenreMovies {
+			continue
+		}
+		candidate := model.GenreRating{
+			Genre: genre, AverageRating: total.ratingTotal / float64(total.movies), Movies: total.movies,
+		}
+		if !nearlyEqual(candidate.AverageRating, best) {
+			continue
+		}
+		if favorite == nil || candidate.Movies > favorite.Movies ||
+			(candidate.Movies == favorite.Movies && candidate.Genre < favorite.Genre) {
+			favorite = &candidate
+		}
+	}
+	return favorite
 }
 
 // TasteMatch lays out each pair's rating agreement as the lower

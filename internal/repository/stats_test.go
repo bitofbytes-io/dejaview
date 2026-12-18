@@ -149,7 +149,12 @@ func TestStatsRepositoryPostgres(t *testing.T) {
 		t.Fatalf("limit not applied: %d rows, err=%v", len(limited), err)
 	}
 
-	watched, runtime, fullyRated, err := stats.GetSummaryStats(ctx)
+	page, release, err := stats.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	watched, runtime, fullyRated, err := page.GetSummaryStats(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,6 +177,11 @@ func TestStatsRepositoryPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	people["E"] = eve
+	// The page that already read four-person totals must keep the same
+	// eligibility rules even if someone joins before rankings are read.
+	if ranked, err := page.GetTopRatedMovies(ctx, 5); err != nil || len(ranked) != fullyRated || ranked[1].Entry.ID != eraserhead {
+		t.Fatalf("rankings changed within one page: %+v (err %v)", ranked, err)
+	}
 	if _, _, fullyRated, err := stats.GetSummaryStats(ctx); err != nil || fullyRated != 2 {
 		t.Fatalf("family rated with five people = %d (err %v), want 2", fullyRated, err)
 	}

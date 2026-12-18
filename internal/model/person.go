@@ -1,6 +1,10 @@
 package model
 
-import "github.com/google/uuid"
+import (
+	"slices"
+
+	"github.com/google/uuid"
+)
 
 // Person represents a family member who can rate movies
 type Person struct {
@@ -16,12 +20,7 @@ var PersonColors = []string{"cyan", "rose", "amber", "mint", "violet"}
 
 // ValidPersonColor reports whether color is one of PersonColors.
 func ValidPersonColor(color string) bool {
-	for _, c := range PersonColors {
-		if c == color {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(PersonColors, color)
 }
 
 // ColorClass returns the person-specific CSS class for neon color styling,
