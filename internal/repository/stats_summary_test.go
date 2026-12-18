@@ -1,21 +1,18 @@
 package repository
 
 import (
-	"context"
 	"math"
 	"testing"
-	"time"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 )
 
 // TestTasteMatchPostgres covers pairwise rating agreement over every shared
 // rating, and the Most Divisive Movie's tie-breaks and empty state.
 func TestTasteMatchPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 

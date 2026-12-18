@@ -19,6 +19,24 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestSearchTMDBRendersAddForm(t *testing.T) {
+	client := &stubTMDBClient{results: []tmdb.SearchResult{{ID: 348, Title: "Alien"}}}
+	h := &MovieHandler{tmdbClient: client}
+	rec := httptest.NewRecorder()
+	h.SearchTMDB(rec, httptest.NewRequest(http.MethodGet, "/api/tmdb/search?q=+alien+", nil))
+	if rec.Code != http.StatusOK || client.query != "alien" {
+		t.Fatalf("status=%d query=%q", rec.Code, client.query)
+	}
+	for _, want := range []string{
+		"Alien", `hx-post="/api/tmdb/add"`, `name="tmdb_id"`, `value="348"`,
+		"group_number", "group_version",
+	} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("search result missing %q", want)
+		}
+	}
+}
+
 func TestSearchTMDBRejectsOverlongQuery(t *testing.T) {
 	handler := NewMovieHandler(nil, nil, nil, nil, nil)
 
@@ -98,6 +116,8 @@ func (s *stubMovieEntryRepo) Create(ctx context.Context, input model.CreateEntry
 }
 
 type stubTMDBClient struct {
+	query     string
+	results   []tmdb.SearchResult
 	beforeGet func()
 	details   *tmdb.MovieDetails
 	err       error
@@ -105,7 +125,8 @@ type stubTMDBClient struct {
 }
 
 func (s *stubTMDBClient) Search(ctx context.Context, query string) (*tmdb.SearchResponse, error) {
-	return &tmdb.SearchResponse{}, nil
+	s.query = query
+	return &tmdb.SearchResponse{Results: s.results}, nil
 }
 
 func (s *stubTMDBClient) GetMovie(ctx context.Context, tmdbID int) (*tmdb.MovieDetails, error) {

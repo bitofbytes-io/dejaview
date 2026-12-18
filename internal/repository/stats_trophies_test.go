@@ -1,11 +1,10 @@
 package repository
 
 import (
-	"context"
 	"testing"
-	"time"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 )
 
@@ -13,9 +12,7 @@ import (
 // model.TrophyRatingThreshold as the family shrinks: all but one person must
 // rate a movie, and with one or two people a single rating is enough.
 func TestTrophyRatingThresholdPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 
@@ -64,9 +61,7 @@ func TestTrophyRatingThresholdPostgres(t *testing.T) {
 // exists, after a move empties the group before the current one, and when the
 // previous group's last entry has no picker.
 func TestAdvantageHolderEdgesPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,6 +22,8 @@ type stubEntryStore struct {
 	lastInput    model.UpdateEntryInput
 	reorderErr   error
 	reorderCalls int
+	group        int
+	ordered      []uuid.UUID
 	deleteErr    error
 }
 
@@ -36,6 +39,7 @@ func (s *stubEntryStore) Delete(ctx context.Context, id uuid.UUID) error {
 
 func (s *stubEntryStore) ReorderEntries(ctx context.Context, groupNumber int, entryIDs []uuid.UUID) error {
 	s.reorderCalls++
+	s.group, s.ordered = groupNumber, entryIDs
 	return s.reorderErr
 }
 
@@ -48,6 +52,20 @@ func putEntry(handler *EntryHandler, entryID string, form url.Values) *httptest.
 	recorder := httptest.NewRecorder()
 	handler.Update(recorder, req)
 	return recorder
+}
+
+func TestUpdateEntryPicker(t *testing.T) {
+	picker := uuid.New()
+	for _, tc := range []struct {
+		value string
+		want  uuid.UUID
+	}{{picker.String(), picker}, {"", uuid.Nil}} {
+		store := &stubEntryStore{}
+		rec := putEntry(&EntryHandler{entryRepo: store}, uuid.NewString(), url.Values{"picked_by_person_id": {tc.value}})
+		if got := store.lastInput.PickedByPersonID; rec.Code != http.StatusOK || got == nil || *got != tc.want {
+			t.Errorf("picker %q: status=%d picker=%v, want 200 and %s", tc.value, rec.Code, got, tc.want)
+		}
+	}
 }
 
 func TestUpdateEntryRejectsInvalidGroupNumber(t *testing.T) {
@@ -90,6 +108,9 @@ func TestUpdateEntryMapsRepositoryErrors(t *testing.T) {
 			recorder := putEntry(handler, uuid.NewString(), url.Values{"group_number": {"3"}})
 			if recorder.Code != tc.want {
 				t.Fatalf("expected status %d, got %d", tc.want, recorder.Code)
+			}
+			if store.lastInput.PickedByPersonID != nil {
+				t.Error("group-only update changed picker")
 			}
 			if store.lastInput.GroupNumber == nil || *store.lastInput.GroupNumber != 3 {
 				t.Fatalf("expected group 3 to be passed, got %v", store.lastInput.GroupNumber)
@@ -149,14 +170,19 @@ func TestReorderMapsRepositoryErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			handler := &EntryHandler{entryRepo: &stubEntryStore{reorderErr: tc.err}}
-			body := `{"entry_ids": ["` + uuid.NewString() + `"]}`
+			store := &stubEntryStore{reorderErr: tc.err}
+			handler := &EntryHandler{entryRepo: store}
+			ids := []uuid.UUID{uuid.New(), uuid.New()}
+			body := `{"entry_ids":["` + ids[0].String() + `","` + ids[1].String() + `"]}`
 			req := httptest.NewRequest(http.MethodPost, "/api/groups/2/reorder", strings.NewReader(body))
 			route := chi.NewRouteContext()
 			route.URLParams.Add("num", "2")
 			req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
 			recorder := httptest.NewRecorder()
 			handler.Reorder(recorder, req)
+			if store.group != 2 || !slices.Equal(store.ordered, ids) {
+				t.Errorf("reorder group %d ids %v, want group 2 ids %v", store.group, store.ordered, ids)
+			}
 			if recorder.Code != tc.want {
 				t.Fatalf("expected status %d, got %d", tc.want, recorder.Code)
 			}

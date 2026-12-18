@@ -6,6 +6,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -67,8 +68,7 @@ func TestCommitWriteClassification(t *testing.T) {
 // TestCommitWritePostgres exercises actual pgx responses for success, a deferred
 // commit-time constraint failure, and cancellation before COMMIT can be sent.
 func TestCommitWritePostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx := context.Background()
+	ctx, pool := testdb.Open(t)
 	// Hold one connection so the temporary table remains available.
 	conn, err := pool.Acquire(ctx)
 	if err != nil {

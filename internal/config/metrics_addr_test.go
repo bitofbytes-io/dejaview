@@ -8,12 +8,11 @@ import (
 
 func TestMetricsAddrValidation(t *testing.T) {
 	setRequiredEnv(t)
-	t.Setenv("METRICS_ADDR_FILE", "")
 	for _, tc := range []struct {
 		addr, want string
 		invalid    bool
 	}{
-		{"", ":9464", false}, {" off ", "", false}, {"OFF", "", false}, {" OfF ", "", false},
+		{"", ":9464", false}, {"off", "", false}, {"OFF", "", false}, {" OfF ", "", false},
 		{":0", ":0", false}, {":65535", ":65535", false}, {" 127.0.0.1:9464 ", "127.0.0.1:9464", false},
 		{"[::1]:9464", "[::1]:9464", false}, {"unresolved.invalid:9464", "unresolved.invalid:9464", false},
 		{"bad/path:9464", "bad/path:9464", false},
@@ -37,7 +36,6 @@ func TestMetricsAddrValidation(t *testing.T) {
 
 func TestMetricsAddrUnset(t *testing.T) {
 	setRequiredEnv(t)
-	t.Setenv("METRICS_ADDR_FILE", "")
 	t.Setenv("METRICS_ADDR", "")
 	if err := os.Unsetenv("METRICS_ADDR"); err != nil {
 		t.Fatal(err)

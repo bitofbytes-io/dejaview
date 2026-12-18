@@ -1,12 +1,11 @@
 package repository
 
 import (
-	"context"
 	"math"
 	"testing"
-	"time"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 )
 
@@ -14,9 +13,7 @@ import (
 // per-picker genre counts, family ratings only for family-rated entries, and
 // movies with missing or malformed genre metadata being skipped.
 func TestGenrePickStatsPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 
@@ -94,9 +91,7 @@ func TestGenrePickStatsPostgres(t *testing.T) {
 // every entry counts toward its decade's total, only family-rated entries feed
 // the average, and movies without a release year are counted apart.
 func TestDecadeStatsPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 

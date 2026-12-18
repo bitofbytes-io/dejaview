@@ -20,6 +20,7 @@ type stubPeopleStore struct {
 
 	createErr, updateErr, deleteErr error
 	created                         *model.Person
+	deletedID                       uuid.UUID
 	updatedName, updatedColor       string
 	updateCalls                     int
 }
@@ -50,6 +51,7 @@ func (s *stubPeopleStore) Update(ctx context.Context, id uuid.UUID, name, color 
 }
 
 func (s *stubPeopleStore) Delete(ctx context.Context, id uuid.UUID) error {
+	s.deletedID = id
 	return s.deleteErr
 }
 
@@ -263,6 +265,9 @@ func TestDeletePerson(t *testing.T) {
 			recorder := postPeople((&PeopleHandler{personRepo: store}).Delete, "/people/"+tc.id+"/delete", tc.id, nil)
 			if recorder.Code != tc.wantCode || recorder.Header().Get("Location") != tc.wantLocation {
 				t.Fatalf("got %d %q, want %d %q", recorder.Code, recorder.Header().Get("Location"), tc.wantCode, tc.wantLocation)
+			}
+			if tc.id == id && store.deletedID.String() != id {
+				t.Errorf("delete targeted %s, want %s", store.deletedID, id)
 			}
 		})
 	}

@@ -1,18 +1,15 @@
 package repository
 
 import (
-	"context"
 	"errors"
 	"testing"
-	"time"
 
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 )
 
 func TestEntryReorderPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	repo := NewEntryRepository(pool)
 
 	first := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "First"), 1)

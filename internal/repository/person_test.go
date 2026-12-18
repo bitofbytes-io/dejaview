@@ -1,18 +1,15 @@
 package repository
 
 import (
-	"context"
 	"errors"
 	"testing"
-	"time"
 
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 )
 
 func TestPersonRepositoryManagesPeople(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	repo := NewPersonRepository(pool)
 
 	created, err := repo.Create(ctx, "Z", "Zed", "mint")
@@ -58,9 +55,7 @@ func TestPersonRepositoryManagesPeople(t *testing.T) {
 }
 
 func TestPersonRepositoryKeepsPeopleWithRatingsOrPicks(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	repo := NewPersonRepository(pool)
 
 	rater, err := repo.Create(ctx, "R", "Rater", "rose")

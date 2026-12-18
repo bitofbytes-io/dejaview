@@ -1,11 +1,10 @@
 package repository
 
 import (
-	"context"
 	"testing"
-	"time"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 )
 
@@ -13,20 +12,10 @@ import (
 // first, display order within each group, and each entry's movie, picker and
 // ratings.
 func TestEntryListAllPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	repo := NewEntryRepository(pool)
 
-	people := map[string]uuid.UUID{}
-	for _, initial := range []string{"A", "C", "D"} {
-		var id uuid.UUID
-		if err := pool.QueryRow(ctx, `INSERT INTO persons (initial, name) VALUES ($1, $2)
-			ON CONFLICT (initial) DO UPDATE SET name = EXCLUDED.name RETURNING id`, initial, "Person "+initial).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		people[initial] = id
-	}
+	people := testPeople(t, ctx, pool)
 
 	g1a := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "One A"), 1)
 	g1b := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "One B"), 1)
@@ -41,11 +30,8 @@ func TestEntryListAllPostgres(t *testing.T) {
 	if err := repo.Update(ctx, g3.ID, model.UpdateEntryInput{PickedByPersonID: &picker}); err != nil {
 		t.Fatal(err)
 	}
-	for initial, score := range map[string]float64{"D": 8, "A": 6, "C": 7} {
-		if _, err := pool.Exec(ctx, `INSERT INTO ratings (person_id, entry_id, score) VALUES ($1, $2, $3)`, people[initial], g2c.ID, score); err != nil {
-			t.Fatal(err)
-		}
-	}
+	rate := testRater(t, ctx, pool, people)
+	rate(g2c.ID, map[string]float64{"D": 8, "A": 6, "C": 7})
 
 	entries, err := repo.ListAll(ctx)
 	if err != nil {

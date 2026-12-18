@@ -1,7 +1,6 @@
 package repository
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,14 +8,14 @@ import (
 	"testing"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 )
 
 func TestEntryRejectsStaleDashboardVersionPostgres(t *testing.T) {
 	for _, removed := range []int{2, 4} {
 		t.Run(fmt.Sprintf("remove-%d", removed), func(t *testing.T) {
-			pool := ratingTestPool(t)
-			ctx := context.Background()
+			ctx, pool := testdb.Open(t)
 			repo := NewEntryRepository(pool)
 			entries := make([]*model.Entry, 4)
 			for i := range entries {
@@ -58,8 +57,7 @@ func TestEntryRejectsStaleDashboardVersionPostgres(t *testing.T) {
 func TestEntryHistoricalCapacityPostgres(t *testing.T) {
 	for _, operation := range []string{"delete first", "move first", "rollback", "delete part of first", "delete middle", "delete only group"} {
 		t.Run(operation, func(t *testing.T) {
-			pool := ratingTestPool(t)
-			ctx := context.Background()
+			ctx, pool := testdb.Open(t)
 			repo := NewEntryRepository(pool)
 			first := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Historical"), 1)
 			secondSize := 9
@@ -152,8 +150,7 @@ func TestEntryGroupStateLegacyUpgradePostgres(t *testing.T) {
 		{"fresh database", 0, 0, 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pool := ratingTestPool(t)
-			ctx := context.Background()
+			ctx, pool := testdb.Open(t)
 			// 015 only adds this state table; its Down leaves the pre-upgrade schema.
 			if _, err := pool.Exec(ctx, sections[1]); err != nil {
 				t.Fatal(err)

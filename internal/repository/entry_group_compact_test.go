@@ -5,17 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 )
 
 func TestEntryCompactsGroupsPostgres(t *testing.T) {
 	for _, operation := range []string{"delete middle", "delete last", "move forward", "move backward", "rollback"} {
 		t.Run(operation, func(t *testing.T) {
-			pool := ratingTestPool(t)
-			ctx := context.Background()
+			ctx, pool := testdb.Open(t)
 			repo := NewEntryRepository(pool)
 			shared := insertTestMovie(t, ctx, pool, "Repeated movie")
 			first := createTestEntry(t, ctx, repo, shared, 1)
@@ -117,9 +116,7 @@ func TestEntryCompactionSerializesWritersPostgres(t *testing.T) {
 		{"reorder", 3, false, nil},
 	} {
 		t.Run(fmt.Sprintf("%s/target=%d/commit=%v", tc.operation, tc.target, tc.commit), func(t *testing.T) {
-			pool := ratingTestPool(t)
-			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-			defer cancel()
+			ctx, pool := testdb.Open(t)
 			repo := NewEntryRepository(pool)
 			resident := func(group int) *model.Entry {
 				return createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Resident"), group)

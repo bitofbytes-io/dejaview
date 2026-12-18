@@ -80,19 +80,6 @@ func TestVersionOrderSensitive(t *testing.T) {
 	}
 }
 
-func TestVersionDistinguishesContentSplits(t *testing.T) {
-	dir := t.TempDir()
-	// The same concatenated bytes ("abcd") split differently across two files.
-	a1 := writeFile(t, dir, "a1", "ab")
-	b1 := writeFile(t, dir, "b1", "cd")
-	a2 := writeFile(t, dir, "a2", "a")
-	b2 := writeFile(t, dir, "b2", "bcd")
-
-	if mustVersion(t, a1, b1) == mustVersion(t, a2, b2) {
-		t.Error("different splits of the same bytes produced the same version")
-	}
-}
-
 func TestVersionDistinguishesSplitsAtSamePaths(t *testing.T) {
 	dir := t.TempDir()
 	a := writeFile(t, dir, "a", "ab")

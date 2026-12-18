@@ -35,15 +35,7 @@ func TestServeFailsFastWhenPortInUse(t *testing.T) {
 // shuts down a running server cleanly: serve returns nil and the server stops
 // accepting requests.
 func TestServeShutsDownWhenContextDone(t *testing.T) {
-	// Pick a free port, then release it for serve to listen on.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatalf("close listener: %v", err)
-	}
+	addr := freeAddr(t)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -60,38 +52,10 @@ func TestServeShutsDownWhenContextDone(t *testing.T) {
 	}
 	url := "http://" + addr + "/"
 
-	// Wait until the server answers so the cancel below shuts down a live server.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		resp, err := client.Get(url)
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusNoContent {
-				t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusNoContent)
-			}
-			break
-		}
-		select {
-		case serveErr := <-done:
-			t.Fatalf("serve returned %v before the server was ready", serveErr)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("server not ready: %v", err)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitForStatus(t, client, url, http.StatusNoContent, done)
 
 	cancel()
-
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("serve returned %v, want nil", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("serve did not return after the context was cancelled")
-	}
+	waitForServe(t, done)
 
 	if resp, err := client.Get(url); err == nil {
 		_ = resp.Body.Close()

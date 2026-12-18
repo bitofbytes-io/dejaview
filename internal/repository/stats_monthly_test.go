@@ -1,12 +1,12 @@
 package repository
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 )
 
@@ -19,9 +19,7 @@ import (
 // session runs in a zone far from UTC so that months are only right if they are
 // bucketed in UTC rather than in the session's zone.
 func TestMonthlyPicksPostgres(t *testing.T) {
-	pool := ratingTestPoolWithParams(t, map[string]string{"timezone": "Pacific/Auckland"})
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.OpenWithParams(t, map[string]string{"timezone": "Pacific/Auckland"})
 	var zone string
 	if err := pool.QueryRow(ctx, `SHOW TIME ZONE`).Scan(&zone); err != nil {
 		t.Fatal(err)
