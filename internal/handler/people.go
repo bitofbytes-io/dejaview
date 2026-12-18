@@ -39,14 +39,15 @@ type PeopleHandler struct {
 }
 
 type peopleStore interface {
-	GetAll(ctx context.Context) ([]*model.Person, error)
+	personRepository
+	GetByID(ctx context.Context, id uuid.UUID) (*model.Person, error)
 	Create(ctx context.Context, initial, name, color string) (*model.Person, error)
-	Update(ctx context.Context, id uuid.UUID, name, color string) error
+	Update(ctx context.Context, id uuid.UUID, name, color string) (*model.Person, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
 // NewPeopleHandler creates a new PeopleHandler
-func NewPeopleHandler(personRepo *repository.PersonRepository) *PeopleHandler {
+func NewPeopleHandler(personRepo peopleStore) *PeopleHandler {
 	return &PeopleHandler{personRepo: personRepo}
 }
 
@@ -147,35 +148,48 @@ func (h *PeopleHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inPlace := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Boosted") != "true"
-	finish := func(code string) {
-		if inPlace {
-			h.renderPersonCard(w, r, id, code)
+	finish := func(person *model.Person, code string) {
+		if !inPlace {
+			redirectPeople(w, r, code)
 			return
 		}
-		redirectPeople(w, r, code)
+		if person == nil && code != "not_found" {
+			current, err := h.personRepo.GetByID(r.Context(), id)
+			if err != nil && !errors.Is(err, repository.ErrPersonNotFound) {
+				slog.Error("failed to read person", "error", err)
+				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+				return
+			}
+			person = current
+		}
+		if person == nil {
+			w.Header().Set("HX-Redirect", "/people?error=not_found")
+			return
+		}
+		renderPersonCard(w, r, person, code)
 	}
 	if err := parseLimitedForm(w, r); err != nil {
 		if requestBodyTooLarge(w, err) {
 			return
 		}
-		finish("invalid_request")
+		finish(nil, "invalid_request")
 		return
 	}
 
 	name, ok := cleanPersonName(r.PostFormValue("name"))
 	if !ok {
-		finish("invalid_name")
+		finish(nil, "invalid_name")
 		return
 	}
 	color := r.PostFormValue("color")
 	if !model.ValidPersonColor(color) {
-		finish("invalid_color")
+		finish(nil, "invalid_color")
 		return
 	}
 
-	err = h.personRepo.Update(r.Context(), id, name, color)
+	person, err := h.personRepo.Update(r.Context(), id, name, color)
 	if errors.Is(err, repository.ErrPersonNotFound) {
-		finish("not_found")
+		finish(nil, "not_found")
 		return
 	}
 	if err != nil {
@@ -185,7 +199,7 @@ func (h *PeopleHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Info("person updated", "person_id", id)
-	finish("")
+	finish(person, "")
 }
 
 // renderPersonCard answers an in-place save with the person's card. A
@@ -193,25 +207,7 @@ func (h *PeopleHandler) Update(w http.ResponseWriter, r *http.Request) {
 // htmx does not swap error responses. A successful save also raises the
 // "Saved!" toast. A person who no longer exists sends the browser back to the
 // page with the not_found message.
-func (h *PeopleHandler) renderPersonCard(w http.ResponseWriter, r *http.Request, id uuid.UUID, errorCode string) {
-	people, err := h.personRepo.GetAll(r.Context())
-	if err != nil {
-		slog.Error("failed to list people", "error", err)
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-		return
-	}
-	var person *model.Person
-	for _, p := range people {
-		if p.ID == id {
-			person = p
-			break
-		}
-	}
-	if person == nil {
-		w.Header().Set("HX-Redirect", "/people?error=not_found")
-		return
-	}
-
+func renderPersonCard(w http.ResponseWriter, r *http.Request, person *model.Person, errorCode string) {
 	form := pages.PeopleFormData{Name: person.Name, Color: person.Color}
 	if errorCode != "" {
 		form = pages.PeopleFormData{Name: r.PostFormValue("name"), Color: r.PostFormValue("color")}
@@ -231,10 +227,7 @@ func (h *PeopleHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := parseLimitedForm(w, r); err != nil {
-		if !requestBodyTooLarge(w, err) {
-			http.Error(w, "Invalid form data", http.StatusBadRequest)
-		}
+	if !acceptForm(w, r) {
 		return
 	}
 

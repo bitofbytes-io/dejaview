@@ -13,6 +13,7 @@ import (
 	"github.com/drywaters/dejaview/internal/metrics"
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/repository"
+	"github.com/drywaters/dejaview/test-support/metrictest"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -90,11 +91,11 @@ func TestSaveRatings(t *testing.T) {
 	untouched := form.Encode()
 
 	setRating(deleted, "7.0", "")
-	setRating(added, "", "8.5")
+	setRating(added, "", "8.4")
 	setRating(updated, "5.0", "7.5")
 	edits := []model.RatingChange{
 		{PersonID: deleted},
-		{PersonID: added, Score: new(8.5)},
+		{PersonID: added, Score: new(8.4)},
 		{PersonID: updated, Score: new(7.5)},
 	}
 	for _, tc := range []struct {
@@ -105,10 +106,11 @@ func TestSaveRatings(t *testing.T) {
 		wantScore      string
 	}{
 		{"invalid entry ID", "not-a-uuid", form.Encode(), nil, http.StatusBadRequest, nil, ""},
-		{"missing entry", id, form.Encode(), nil, http.StatusNotFound, nil, ""},
-		{"missing after refetch", id, "", []*model.Entry{entryWithScore(5)}, http.StatusNotFound, nil, ""},
-		{"untouched ratings", id, untouched, []*model.Entry{entryWithScore(5), entryWithScore(5)}, http.StatusOK, nil, "5.0"},
-		{"only edited ratings", id, form.Encode(), []*model.Entry{entryWithScore(5), entryWithScore(9.5)}, http.StatusOK, []ratingBatch{{entryID, edits}}, "9.5"},
+		{"missing entry", id, untouched, nil, http.StatusNotFound, nil, ""},
+		{"missing with invalid score", id, "rating[invalid]=11", nil, http.StatusNotFound, nil, ""},
+		{"missing after write", id, form.Encode(), nil, http.StatusNotFound, []ratingBatch{{entryID, edits}}, ""},
+		{"untouched ratings", id, untouched, []*model.Entry{entryWithScore(5)}, http.StatusOK, nil, "5.0"},
+		{"only edited ratings", id, form.Encode(), []*model.Entry{entryWithScore(9.5)}, http.StatusOK, []ratingBatch{{entryID, edits}}, "9.5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ratings := &stubRatingRepo{}
@@ -139,7 +141,7 @@ func TestSaveRatings_InvalidBatchDoesNotWrite(t *testing.T) {
 	valid := "rating[" + uuid.NewString() + "]=8"
 	cases := []string{
 		"rating[not-a-uuid]=7", "rating[" + personID + "]=NaN", "rating[" + personID + "]=Inf",
-		"rating[" + personID + "]=-1", "rating[" + personID + "]=11", "rating[" + personID + "]=abc",
+		"rating[" + personID + "]=-1", "rating[" + personID + "]=7.45", "rating[" + personID + "]=11", "rating[" + personID + "]=abc",
 		"rating[" + personID + "]=7&rating[" + personID + "]=8", "rating[" + personID + "=7",
 		"rating[" + personID + "]=7&rating[" + strings.ToUpper(personID) + "]=8",
 	}
@@ -206,11 +208,11 @@ func TestRatingBatchMetrics(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := metrics.New()
 			ratings := &stubRatingRepo{err: tc.saveErr, beforeSave: func() {
-				assertDomainMetrics(t, m, "dejaview_ratings_saved_total", none)
+				metrictest.AssertCounters(t, m.Handler(), "dejaview_ratings_saved_total", none)
 			}}
-			entries := &stubEntryRepo{entries: []*model.Entry{entry, entry}}
-			if tc.errorAfterCommit != nil {
-				entries = &stubEntryRepo{entries: []*model.Entry{entry}, err: tc.errorAfterCommit}
+			entries := &stubEntryRepo{err: tc.errorAfterCommit}
+			if tc.errorAfterCommit == nil {
+				entries.entries = []*model.Entry{entry}
 			}
 			h := &RatingHandler{ratingRepo: ratings, entryRepo: entries, personRepo: &stubPersonRepo{}, metrics: m}
 			rec := putRatings(h, entry.ID.String(), tc.form.Encode())
@@ -223,7 +225,7 @@ func TestRatingBatchMetrics(t *testing.T) {
 			if !reflect.DeepEqual(ratings.batches, tc.wantBatches) {
 				t.Errorf("submitted batches %v, want %v", ratings.batches, tc.wantBatches)
 			}
-			assertDomainMetrics(t, m, "dejaview_ratings_saved_total", tc.wantMetrics)
+			metrictest.AssertCounters(t, m.Handler(), "dejaview_ratings_saved_total", tc.wantMetrics)
 		})
 	}
 }

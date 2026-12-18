@@ -8,14 +8,14 @@ import (
 	"time"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestEntryRejectsLegacyGroupGapPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx := t.Context()
+	ctx, pool := testdb.Open(t)
 	repo := NewEntryRepository(pool)
 	first := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "First"), 1)
 	third := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Third"), 2)
@@ -38,9 +38,7 @@ func TestEntryRejectsLegacyGroupGapPostgres(t *testing.T) {
 }
 
 func TestEntryUpdateMovesGroupPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	repo := NewEntryRepository(pool)
 
 	shared := insertTestMovie(t, ctx, pool, "Shared")
@@ -114,6 +112,14 @@ func TestEntryUpdateMovesGroupPostgres(t *testing.T) {
 		t.Fatalf("unexpected moved entry: group=%d position=%d picked_by=%v", moved.GroupNumber, moved.Position, moved.PickedByPersonID)
 	}
 
+	// A blank picker should clear the column without moving the entry.
+	if err := repo.Update(ctx, a.ID, model.UpdateEntryInput{PickedByPersonID: &uuid.Nil}); err != nil {
+		t.Fatal(err)
+	}
+	if cleared, err := repo.GetByID(ctx, a.ID); err != nil || cleared == nil || cleared.PickedByPersonID != nil || cleared.GroupNumber != 3 {
+		t.Fatalf("after clearing picker: entry=%+v err=%v", cleared, err)
+	}
+
 	// The moved entry does not count toward the next new group, so the only
 	// entry of the last group cannot skip ahead and leave its group empty.
 	skip := 4
@@ -130,9 +136,7 @@ func TestEntryUpdateMovesGroupPostgres(t *testing.T) {
 }
 
 func TestEntryUpdateConcurrentMovesPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	repo := NewEntryRepository(pool)
 
 	insertTestEntry(t, ctx, pool, insertTestMovie(t, ctx, pool, "Target resident"), 9)
@@ -247,9 +251,7 @@ func TestEntryUpdateSerializesCompetingMovePostgres(t *testing.T) {
 		{"move back to original group", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pool := ratingTestPool(t)
-			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-			defer cancel()
+			ctx, pool := testdb.Open(t)
 			repo := NewEntryRepository(pool)
 			for group := 1; group <= 3; group++ {
 				for range 2 {

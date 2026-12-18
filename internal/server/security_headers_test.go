@@ -19,7 +19,8 @@ func TestRouterSecurityHeadersCoverAllResponsePaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, secure := range []bool{false, true} {
-		router := New(&config.Config{APIToken: "secret", SecureCookies: secure}, nil, nil, nil, nil, nil, nil, nil, nil).Router()
+		router := NewRouter(&config.Config{APIToken: "secret", SecureCookies: secure}, Dependencies{})
+		router.Get("/panic/{id}", panicForTest)
 		for _, tc := range []struct {
 			name, method, path, origin, forwarded string
 			status                                int
@@ -37,8 +38,7 @@ func TestRouterSecurityHeadersCoverAllResponsePaths(t *testing.T) {
 			{"blocked origin", http.MethodPost, "/login", "https://other.example", "", http.StatusForbidden, "", ""},
 			{"unauthorized", http.MethodPost, "/people", "http://example.com", "", http.StatusUnauthorized, "Unauthorized\n", ""},
 			{"not found", http.MethodGet, "/no-such-page", "", "", http.StatusNotFound, "404 page not found\n", ""},
-			// The public movie route reaches the nil repository; Recoverer emits 500.
-			{"recovered panic", http.MethodGet, "/movies/0b0a8f5e-2d86-4a46-8f0c-5e0d3f2f6f11", "", "", http.StatusInternalServerError, "", ""},
+			{"recovered panic", http.MethodGet, "/panic/test", "", "", http.StatusInternalServerError, "", ""},
 		} {
 			t.Run(fmt.Sprintf("secure=%t/%s", secure, tc.name), func(t *testing.T) {
 				r := httptest.NewRequest(tc.method, tc.path, nil)

@@ -26,11 +26,14 @@ func TestLoginSetsSignedSessionCookie(t *testing.T) {
 
 	form := url.Values{}
 	form.Set("api_key", "secret")
-	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/login?redirect=/stats", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
 
 	handler.Login(recorder, req)
+	if got := recorder.Header().Get("Location"); got != "/stats" {
+		t.Fatalf("lost query destination, redirected to %q", got)
+	}
 
 	if recorder.Code != http.StatusSeeOther {
 		t.Fatalf("expected status %d, got %d", http.StatusSeeOther, recorder.Code)
@@ -95,6 +98,33 @@ func TestLoginRedirectValidation(t *testing.T) {
 	}
 }
 
+func TestLoginRetry(t *testing.T) {
+	h := NewAuthHandler("secret", session.NewManager("secret", time.Hour, false, 0), testLimiter(), nil)
+	submit := func(key, destination string) string {
+		form := url.Values{"api_key": {key}, "redirect": {destination}}
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		h.Login(rec, req)
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("status %d", rec.Code)
+		}
+		return rec.Header().Get("Location")
+	}
+	const destination = "/stats?tab=top&year=2026"
+	retry := submit("typo", destination)
+	if retry != "/login?error=invalid_key&redirect="+url.QueryEscape(destination) {
+		t.Fatalf("unexpected retry URL %q", retry)
+	}
+	u, err := url.Parse(retry)
+	if err != nil || submit("secret", u.Query().Get("redirect")) != destination {
+		t.Fatalf("retry lost destination %q", destination)
+	}
+	if got := submit("", "//example.org"); got != "/login?error=missing_key" {
+		t.Fatalf("unsafe retry URL %q", got)
+	}
+}
+
 func postLogin(handler http.Handler, remoteAddr, apiKey string) *httptest.ResponseRecorder {
 	form := url.Values{"api_key": {apiKey}, "redirect": {"/stats"}}
 	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
@@ -134,7 +164,7 @@ func TestLoginRateLimitsFailuresPerVerifiedIP(t *testing.T) {
 	server := middleware.RealIP(proxies)(http.HandlerFunc(handler.Login))
 
 	for i := range 3 {
-		if recorder := postLogin(server, "203.0.113.1:4000", "wrong"); recorder.Header().Get("Location") != "/login?error=invalid_key" {
+		if recorder := postLogin(server, "203.0.113.1:4000", "wrong"); recorder.Header().Get("Location") != "/login?error=invalid_key&redirect=%2Fstats" {
 			t.Fatalf("failure %d: status %d location %q", i+1, recorder.Code, recorder.Header().Get("Location"))
 		}
 	}
@@ -191,7 +221,7 @@ func TestLoginWithoutKeyDoesNotCount(t *testing.T) {
 	handler := NewAuthHandler("secret", manager, auth.NewLoginLimiter(1, 1, time.Hour), nil)
 	server := http.HandlerFunc(handler.Login)
 	for range 3 {
-		if recorder := postLogin(server, "203.0.113.1:4000", ""); recorder.Header().Get("Location") != "/login?error=missing_key" {
+		if recorder := postLogin(server, "203.0.113.1:4000", ""); recorder.Header().Get("Location") != "/login?error=missing_key&redirect=%2Fstats" {
 			t.Fatalf("missing key: status %d location %q", recorder.Code, recorder.Header().Get("Location"))
 		}
 	}

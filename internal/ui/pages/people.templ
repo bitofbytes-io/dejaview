@@ -132,11 +132,7 @@ templ colorPicker(selected string, idPrefix string) {
 		<legend class="field-label">Colour</legend>
 		for _, color := range model.PersonColors {
 			<label class={ "color-option", "person-" + color } for={ "color-" + idPrefix + "-" + color }>
-				if color == selected {
-					<input type="radio" id={ "color-" + idPrefix + "-" + color } name="color" value={ color } checked/>
-				} else {
-					<input type="radio" id={ "color-" + idPrefix + "-" + color } name="color" value={ color }/>
-				}
+				<input type="radio" id={ "color-" + idPrefix + "-" + color } name="color" value={ color } checked?={ color == selected }/>
 				<span class="color-swatch"><span class="sr-only">{ color }</span></span>
 			</label>
 		}

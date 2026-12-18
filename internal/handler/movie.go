@@ -36,7 +36,7 @@ type movieRepository interface {
 }
 
 type movieEntryRepository interface {
-	GetByID(ctx context.Context, id uuid.UUID) (*model.Entry, error)
+	entryRepository
 	CheckGroup(ctx context.Context, group int) error
 	GroupState(ctx context.Context) (model.EntryGroupState, error)
 	Create(ctx context.Context, input model.CreateEntryInput) (*model.Entry, error)
@@ -48,7 +48,7 @@ type tmdbClient interface {
 }
 
 // NewMovieHandler creates a new MovieHandler
-func NewMovieHandler(movieRepo *repository.MovieRepository, entryRepo *repository.EntryRepository, personRepo *repository.PersonRepository, tmdbClient *tmdb.Client, m *metrics.Metrics) *MovieHandler {
+func NewMovieHandler(movieRepo movieRepository, entryRepo movieEntryRepository, personRepo personRepository, tmdbClient tmdbClient, m *metrics.Metrics) *MovieHandler {
 	return &MovieHandler{
 		metrics:    m,
 		movieRepo:  movieRepo,
@@ -125,10 +125,7 @@ func (h *MovieHandler) SearchTMDB(w http.ResponseWriter, r *http.Request) {
 func (h *MovieHandler) AddFromTMDB(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	if err := parseLimitedForm(w, r); err != nil {
-		if !requestBodyTooLarge(w, err) {
-			http.Error(w, "Invalid form data", http.StatusBadRequest)
-		}
+	if !acceptForm(w, r) {
 		return
 	}
 
@@ -151,16 +148,14 @@ func (h *MovieHandler) AddFromTMDB(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
-	if supplied := r.FormValue("group_version"); supplied != "" {
-		parsed, err := strconv.ParseInt(supplied, 10, 64)
-		if err != nil || parsed < 0 {
-			http.Error(w, "Invalid group_version", http.StatusBadRequest)
-			return
-		}
-		if parsed != state.Version {
-			rejectChangedGroup(w)
-			return
-		}
+	version, err := parseGroupVersion(r.FormValue("group_version"))
+	if err != nil {
+		http.Error(w, "Invalid group_version", http.StatusBadRequest)
+		return
+	}
+	if version != nil && *version != state.Version {
+		rejectChangedGroup(w)
+		return
 	}
 	if err := h.entryRepo.CheckGroup(ctx, groupNumber); errors.Is(err, repository.ErrInvalidGroup) {
 		rejectAddGroup(w)
@@ -190,13 +185,8 @@ func (h *MovieHandler) AddFromTMDB(w http.ResponseWriter, r *http.Request) {
 		GroupNumber:  groupNumber,
 		GroupVersion: &state.Version,
 	})
+	h.metrics.EntryAdded(writeResult(err))
 	if err != nil {
-		result := "failure"
-		if errors.Is(err, repository.ErrCommitOutcomeUnknown) {
-			result = "unknown"
-		}
-		h.metrics.EntryAdded(result)
-
 		switch {
 		case errors.Is(err, repository.ErrGroupNumberingChanged):
 			rejectChangedGroup(w)
@@ -213,7 +203,6 @@ func (h *MovieHandler) AddFromTMDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.metrics.EntryAdded("success")
 	slog.Info("movie entry added", "entry_id", entry.ID, "movie_id", movieID, "tmdb_id", tmdbID, "group_number", groupNumber, "reused_movie", reused)
 	w.Header().Set("HX-Trigger", `{"showToast": {"message": "Movie added!", "type": "success"}, "refreshGroups": true}`)
 	w.WriteHeader(http.StatusOK)

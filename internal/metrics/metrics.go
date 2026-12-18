@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	chimw "github.com/go-chi/chi/v5/middleware"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -95,44 +94,29 @@ func (m *Metrics) Handler() http.Handler {
 	return mux
 }
 
-// Middleware records http_requests_total and http_request_duration_seconds
-// for a chi router. The route label is chi's route pattern (e.g.
-// /movies/{id}), never the raw path. Probe and metrics paths are skipped.
-func (m *Metrics) Middleware(next http.Handler) http.Handler {
+// RecordRequest is called after routing and recovery so labels use the
+// matched route pattern and final status, even when the handler panics.
+func (m *Metrics) RecordRequest(r *http.Request, status int, duration time.Duration) {
 	if m == nil {
-		return next
+		return
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/health", "/ready", "/metrics":
-			next.ServeHTTP(w, r)
-			return
+	switch r.URL.Path {
+	case "/health", "/ready", "/metrics":
+		return
+	}
+	route := unmatchedRoute
+	if rctx := chi.RouteContext(r.Context()); rctx != nil {
+		if pattern := rctx.RoutePattern(); pattern != "" {
+			route = pattern
 		}
-
-		start := time.Now()
-		ww := chimw.NewWrapResponseWriter(w, r.ProtoMajor)
-		defer func() {
-			status := ww.Status()
-			if status == 0 {
-				status = http.StatusOK
-			}
-			route := unmatchedRoute
-			if rctx := chi.RouteContext(r.Context()); rctx != nil {
-				if pattern := rctx.RoutePattern(); pattern != "" {
-					route = pattern
-				}
-			}
-			labels := prometheus.Labels{
-				"method": normalizeMethod(r.Method),
-				"route":  route,
-				"status": strconv.Itoa(status),
-			}
-			m.requests.With(labels).Inc()
-			m.requestDuration.With(labels).Observe(time.Since(start).Seconds())
-		}()
-
-		next.ServeHTTP(ww, r)
-	})
+	}
+	labels := prometheus.Labels{
+		"method": normalizeMethod(r.Method),
+		"route":  route,
+		"status": strconv.Itoa(status),
+	}
+	m.requests.With(labels).Inc()
+	m.requestDuration.With(labels).Observe(duration.Seconds())
 }
 
 // LoginFailure counts a failed login. reason must come from a fixed set.

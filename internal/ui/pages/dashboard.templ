@@ -9,6 +9,16 @@ import (
 	"github.com/drywaters/dejaview/internal/ui/layout"
 )
 
+// DashboardData is shared by the full page and its HTMX fragment.
+type DashboardData struct {
+	Groups        []GroupData
+	Persons       []*model.Person
+	CurrentGroup  int
+	GroupState    model.EntryGroupState
+	Filter        RatingFilter
+	Authenticated bool
+}
+
 // GroupData holds the data for a movie group
 type GroupData struct {
 	Number  int
@@ -24,7 +34,6 @@ type Waiting struct {
 // RatingFilter drives the dashboard's "Waiting on" line and its
 // needs-rating filter.
 type RatingFilter struct {
-	GroupState model.EntryGroupState
 	// Waiting lists the people with movies left to rate, in persons order.
 	Waiting []Waiting
 	// Needs, when set, limits the groups to the movies this person has not
@@ -59,20 +68,20 @@ func (f RatingFilter) CaughtUp() bool {
 	return true
 }
 
-templ DashboardPage(groups []GroupData, persons []*model.Person, currentGroup int, filter RatingFilter, isAuthenticated bool) {
+templ DashboardPage(data DashboardData) {
 	@layout.Base("Dashboard") {
-		@layout.Header(isAuthenticated, "movies")
+		@layout.Header(data.Authenticated, "movies")
 
-		<main class="page stack-12" id="dashboard-content">
-			@DashboardContent(groups, persons, currentGroup, filter, isAuthenticated)
+		<main class="page stack-12" id="dashboard-content" hx-history="false">
+			@DashboardContent(data)
 		</main>
 	}
 }
 
 // DashboardContent renders just the inner content for HTMX partial updates
-templ DashboardContent(groups []GroupData, persons []*model.Person, currentGroup int, filter RatingFilter, isAuthenticated bool) {
+templ DashboardContent(data DashboardData) {
 	<!-- Search Section: only for people who can add movies -->
-	if isAuthenticated {
+	if data.Authenticated {
 		<section class="card">
 			<h2 class="card-title">
 				@components.Icon("search", "text-neon-rose")
@@ -95,16 +104,16 @@ templ DashboardContent(groups []GroupData, persons []*model.Person, currentGroup
 				</div>
 				<div class="sm:w-56">
 					<label for="add-group-select" class="field-label">Add to</label>
-					<select name="group_number" id="add-group-select" class="input-field" data-group-version={ strconv.FormatInt(filter.GroupState.Version, 10) }>
-						if len(groups) == 0 {
+					<select name="group_number" id="add-group-select" class="input-field" data-group-version={ strconv.FormatInt(data.GroupState.Version, 10) }>
+						if len(data.Groups) == 0 {
 							<option value="1" selected>Group 1 (new)</option>
 						} else {
-							for _, group := range groups {
-								<option value={ strconv.Itoa(group.Number) } selected?={ group.Number == currentGroup }>
+							for _, group := range data.Groups {
+								<option value={ strconv.Itoa(group.Number) } selected?={ group.Number == data.CurrentGroup }>
 									Group { strconv.Itoa(group.Number) } ({ strconv.Itoa(len(group.Entries)) })
 								</option>
 							}
-							<option value={ strconv.Itoa(currentGroup + 1) }>+ New group</option>
+							<option value={ strconv.Itoa(data.CurrentGroup + 1) }>+ New group</option>
 						}
 					</select>
 				</div>
@@ -115,28 +124,28 @@ templ DashboardContent(groups []GroupData, persons []*model.Person, currentGroup
 	}
 
 	<!-- Groups Section -->
-	if len(groups) == 0 {
+	if len(data.Groups) == 0 {
 		<div class="empty-state">
 			@components.Icon("film-reel", "")
 			<h2>No movies yet</h2>
-			if isAuthenticated {
+			if data.Authenticated {
 				<p>Search for a movie above to start your collection.</p>
 			} else {
 				<p>Check back after the next movie night.</p>
 			}
 		</div>
 	} else {
-		if len(persons) > 0 {
-			@ratingNudge(persons, filter)
+		if len(data.Persons) > 0 {
+			@ratingNudge(data.Persons, data.Filter)
 		}
-		if filter.CaughtUp() {
+		if data.Filter.CaughtUp() {
 			<p class="nudge-caught-up">
-				{ filter.Needs.Name } has rated every movie. <a href="/?needs=">Show all movies</a>
+				{ data.Filter.Needs.Name } has rated every movie. <a href="/?needs=">Show all movies</a>
 			</p>
 		}
-		for _, group := range groups {
-			if shown := filter.Shown(group.Entries); len(shown) > 0 {
-				@GroupSection(group.Number, len(group.Entries), filter.GroupState.Capacity(group.Number), shown, persons, isAuthenticated && filter.Needs == nil, group.Number == currentGroup)
+		for _, group := range data.Groups {
+			if shown := data.Filter.Shown(group.Entries); len(shown) > 0 {
+				@GroupSection(data, group, shown)
 			}
 		}
 	}
@@ -178,27 +187,22 @@ templ ratingNudge(persons []*model.Person, filter RatingFilter) {
 	</div>
 }
 
-// GroupSection renders one group. count is how many movies the group holds;
-// entries are the ones shown, which the rating filter may limit. A filtered
-// group is partial, so it is never sortable: a reorder must list every entry.
-templ GroupSection(groupNum int, count int, capacity int, entries []*model.Entry, persons []*model.Person, sortable bool, isCurrent bool) {
-	<section class={ "group-section", templ.KV("is-current", isCurrent) } id={ "group-" + strconv.Itoa(groupNum) }>
+// Count the whole group even when filtering. Reorders require all entries.
+templ GroupSection(data DashboardData, group GroupData, shown []*model.Entry) {
+	{{ sortable := data.Authenticated && data.Filter.Needs == nil }}
+	<section class={ "group-section", templ.KV("is-current", group.Number == data.CurrentGroup) } id={ "group-" + strconv.Itoa(group.Number) }>
 		<div class="group-head">
 			<h2 class="group-title">
-				<span>Group { strconv.Itoa(groupNum) }</span>
+				<span>Group { strconv.Itoa(group.Number) }</span>
 			</h2>
 			<span class="group-count">
-				{ strconv.Itoa(count) } out of { strconv.Itoa(capacity) }
+				{ strconv.Itoa(len(group.Entries)) } out of { strconv.Itoa(data.GroupState.Capacity(group.Number)) }
 			</span>
 		</div>
 
-		<div class={ "poster-grid", templ.KV("sortable-grid", sortable) } data-group={ strconv.Itoa(groupNum) }>
-			for _, entry := range entries {
-				if sortable {
-					@components.DraggablePosterCard(entry, persons)
-				} else {
-					@components.PosterCard(entry, persons)
-				}
+		<div class={ "poster-grid", templ.KV("sortable-grid", sortable) } data-group={ strconv.Itoa(group.Number) }>
+			for _, entry := range shown {
+				@components.PosterCard(entry, data.Persons, sortable)
 			}
 		</div>
 	</section>

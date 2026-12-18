@@ -60,24 +60,39 @@ func TestFormHandlersRejectOversizedBodiesBeforeSideEffects(t *testing.T) {
 		"update person": (&PeopleHandler{}).Update,
 		"ratings":       (&RatingHandler{}).SaveRatings,
 	}
+	// Exercise the hard-to-detect chunked case at every endpoint. Encoding
+	// and length combinations are covered directly against the shared parser.
+	body := "api_key=secret&padding=" + strings.Repeat("x", maxRequestBodyBytes)
 	for name, handler := range handlers {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r := bodyRequest(body, "application/x-www-form-urlencoded", true)
+			switch name {
+			case "delete entry":
+				r.Method = http.MethodDelete
+			case "entry", "ratings":
+				r.Method = http.MethodPut
+			}
+			handler(w, r)
+			if w.Code != http.StatusRequestEntityTooLarge {
+				t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
+			}
+			for _, header := range []string{"Set-Cookie", "Location", "HX-Trigger"} {
+				if w.Header().Get(header) != "" {
+					t.Fatalf("oversized request produced %s", header)
+				}
+			}
+		})
+	}
+}
+
+func TestOversizedNonURLEncodedForms(t *testing.T) {
+	for _, contentType := range []string{"text/plain", "multipart/form-data; boundary=body-limit"} {
 		for _, unknown := range []bool{false, true} {
-			for _, contentType := range []string{"application/x-www-form-urlencoded", "text/plain", "multipart/form-data; boundary=body-limit"} {
-				t.Run(fmt.Sprintf("%s/unknown=%t/%s", name, unknown, contentType), func(t *testing.T) {
-					body := "api_key=secret&padding=" + strings.Repeat("x", maxRequestBodyBytes)
-					w := httptest.NewRecorder()
-					r := bodyRequest(body, contentType, unknown)
-					if name == "delete entry" {
-						r.Method = http.MethodDelete
-					}
-					handler(w, r)
-					if w.Code != http.StatusRequestEntityTooLarge {
-						t.Fatalf("status=%d body=%q", w.Code, w.Body.String())
-					}
-					if w.Header().Get("Set-Cookie") != "" || w.Header().Get("Location") != "" || w.Header().Get("HX-Trigger") != "" {
-						t.Fatalf("oversized request produced success/redirect headers: %v", w.Header())
-					}
-				})
+			w := httptest.NewRecorder()
+			r := bodyRequest(strings.Repeat("x", maxRequestBodyBytes+1), contentType, unknown)
+			if err := parseLimitedForm(w, r); !requestBodyTooLarge(w, err) || w.Code != http.StatusRequestEntityTooLarge {
+				t.Errorf("%s unknown=%t: err=%v status=%d", contentType, unknown, err, w.Code)
 			}
 		}
 	}

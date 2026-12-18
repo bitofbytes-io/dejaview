@@ -72,19 +72,12 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("SESSION_EPOCH must be a non-negative integer, got %q", sessionEpoch)
 	}
 
-	// METRICS_ADDR=off disables the metrics listener.
-	const defaultMetricsAddr = ":9464"
-	if cfg.MetricsAddr, err = getEnv("METRICS_ADDR", defaultMetricsAddr); err != nil {
+	metricsAddr, err := getEnv("METRICS_ADDR", "")
+	if err != nil {
 		return nil, err
 	}
-	if cfg.MetricsAddr = strings.TrimSpace(cfg.MetricsAddr); cfg.MetricsAddr == "" {
-		cfg.MetricsAddr = defaultMetricsAddr
-	}
-	if cfg.MetricsAddr, err = validateMetricsAddr(cfg.MetricsAddr); err != nil {
+	if cfg.MetricsAddr, err = parseMetricsAddr(metricsAddr); err != nil {
 		return nil, err
-	}
-	if cfg.MetricsAddr == "off" {
-		cfg.MetricsAddr = ""
 	}
 
 	if cfg.DatabaseURL == "" {

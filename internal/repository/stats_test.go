@@ -4,8 +4,8 @@ import (
 	"context"
 	"math"
 	"testing"
-	"time"
 
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,9 +44,7 @@ func testRater(t *testing.T, ctx context.Context, pool *pgxpool.Pool, people map
 // Trophy Room queries: only entries rated by all but one family member count
 // toward rating averages and the top list, while runtime totals use every pick.
 func TestStatsRepositoryPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 
@@ -69,7 +67,7 @@ func TestStatsRepositoryPostgres(t *testing.T) {
 	brazil := addEntry("Brazil", minutes(120), 1, &j)
 	rate(brazil, map[string]float64{"D": 4, "J": 5, "C": 6, "A": 5}) // avg 5
 	partial := addEntry("Cube", nil, 2, &d)
-	rate(partial, map[string]float64{"D": 10, "J": 10}) // 2 of 4: does not count
+	rate(partial, map[string]float64{"D": 10, "J": 5.5}) // Would win both average and spread, but only 2 of 4 rated it.
 	addEntry("Dune", minutes(90), 2, nil)
 	eraserhead := addEntry("Eraserhead", minutes(80), 2, &d)
 	rate(eraserhead, map[string]float64{"D": 6, "J": 8, "C": 4}) // 3 of 4 counts: avg 6
@@ -151,7 +149,12 @@ func TestStatsRepositoryPostgres(t *testing.T) {
 		t.Fatalf("limit not applied: %d rows, err=%v", len(limited), err)
 	}
 
-	watched, runtime, fullyRated, err := stats.GetSummaryStats(ctx)
+	page, release, err := stats.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	watched, runtime, fullyRated, err := page.GetSummaryStats(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,6 +177,11 @@ func TestStatsRepositoryPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	people["E"] = eve
+	// The page that already read four-person totals must keep the same
+	// eligibility rules even if someone joins before rankings are read.
+	if ranked, err := page.GetTopRatedMovies(ctx, 5); err != nil || len(ranked) != fullyRated || ranked[1].Entry.ID != eraserhead {
+		t.Fatalf("rankings changed within one page: %+v (err %v)", ranked, err)
+	}
 	if _, _, fullyRated, err := stats.GetSummaryStats(ctx); err != nil || fullyRated != 2 {
 		t.Fatalf("family rated with five people = %d (err %v), want 2", fullyRated, err)
 	}

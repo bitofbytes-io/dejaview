@@ -101,9 +101,6 @@ jobs:
           sudo mv /tmp/tailwindcss /usr/local/bin/tailwindcss
           tailwindcss --version
 
-      - name: Generate templates and CSS
-        run: make templ tail-prod
-
       - name: Connect to Tailscale
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:

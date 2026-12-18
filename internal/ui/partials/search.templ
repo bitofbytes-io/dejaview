@@ -8,7 +8,7 @@ import (
 
 // SearchResults renders TMDB search results
 templ SearchResults(results []tmdb.SearchResult) {
-	if results == nil || len(results) == 0 {
+	if len(results) == 0 {
 		<div class="search-results-empty">
 			<p>No matches. Try a different title.</p>
 		</div>
@@ -44,7 +44,11 @@ templ SearchResultCard(result tmdb.SearchResult) {
 		<div class="search-result-content min-w-0">
 			<h4 class="search-result-title">{ result.Title }</h4>
 			<p class="search-result-year">
-				{ extractYear(result.ReleaseDate) }
+				if year := tmdb.ReleaseYear(result.ReleaseDate); year != nil {
+					{ strconv.Itoa(*year) }
+				} else {
+					Unknown
+				}
 			</p>
 			if result.Overview != "" {
 				<p class="search-result-overview">
@@ -58,11 +62,4 @@ templ SearchResultCard(result tmdb.SearchResult) {
 			<button type="submit" class="btn-primary">Add</button>
 		</form>
 	</div>
-}
-
-func extractYear(releaseDate string) string {
-	if len(releaseDate) >= 4 {
-		return releaseDate[:4]
-	}
-	return "Unknown"
 }

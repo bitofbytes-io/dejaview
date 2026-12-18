@@ -5,9 +5,9 @@ import (
 	"errors"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -55,9 +55,7 @@ func entryGroupAndPosition(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 }
 
 func TestEntryDeletePostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	repo := NewEntryRepository(pool)
 
 	entry := createTestEntry(t, ctx, repo, insertTestMovie(t, ctx, pool, "Alien"), 1)
@@ -73,9 +71,7 @@ func TestEntryDeletePostgres(t *testing.T) {
 }
 
 func TestEntryCreateAssignsPositionsPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	repo := NewEntryRepository(pool)
 
 	movie := insertTestMovie(t, ctx, pool, "First")
@@ -119,9 +115,7 @@ func TestEntryCreateAssignsPositionsPostgres(t *testing.T) {
 }
 
 func TestEntryCreateInEmptyDatabasePostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	repo := NewEntryRepository(pool)
 
 	movie := insertTestMovie(t, ctx, pool, "First")
@@ -136,9 +130,7 @@ func TestEntryCreateInEmptyDatabasePostgres(t *testing.T) {
 // TestMovieCreateReturnsExistingTMDBMoviePostgres covers two requests adding
 // the same TMDB movie at once: both get the one stored movie.
 func TestMovieCreateReturnsExistingTMDBMoviePostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	movies := NewMovieRepository(pool)
 
 	tmdbID := 348
@@ -193,9 +185,7 @@ func TestMovieCreateReturnsExistingTMDBMoviePostgres(t *testing.T) {
 }
 
 func TestEntryCreateConcurrentPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	repo := NewEntryRepository(pool)
 
 	const creators = 10

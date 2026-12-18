@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -21,21 +22,23 @@ func TestHealthDoesNotPing(t *testing.T) {
 }
 
 func TestReadyBoundsPing(t *testing.T) {
-	h := NewHealthHandler(pingerFunc(func(ctx context.Context) error {
-		deadline, ok := ctx.Deadline()
-		if !ok {
-			t.Fatal("ping context has no deadline")
-		}
-		if remaining := time.Until(deadline); remaining > readyTimeout {
-			t.Fatalf("ping deadline %s away, want at most %s", remaining, readyTimeout)
-		}
-		<-ctx.Done()
-		return ctx.Err()
-	}))
-	rec := httptest.NewRecorder()
-	h.Ready(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	synctest.Test(t, func(t *testing.T) {
+		h := NewHealthHandler(pingerFunc(func(ctx context.Context) error {
+			deadline, ok := ctx.Deadline()
+			if !ok {
+				t.Fatal("ping context has no deadline")
+			}
+			if remaining := time.Until(deadline); remaining != readyTimeout {
+				t.Fatalf("ping deadline %s away, want %s", remaining, readyTimeout)
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}))
+		rec := httptest.NewRecorder()
+		h.Ready(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
 
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status %d, want 503", rec.Code)
-	}
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status %d, want 503", rec.Code)
+		}
+	})
 }

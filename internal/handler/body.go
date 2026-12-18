@@ -35,3 +35,15 @@ func requestBodyTooLarge(w http.ResponseWriter, err error) bool {
 	http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
 	return true
 }
+
+// acceptForm handles endpoints that use the standard 400 and 413 responses.
+// Login and person edits supply their own validation redirects or fragments.
+func acceptForm(w http.ResponseWriter, r *http.Request) bool {
+	if err := parseLimitedForm(w, r); err != nil {
+		if !requestBodyTooLarge(w, err) {
+			http.Error(w, "Invalid form data", http.StatusBadRequest)
+		}
+		return false
+	}
+	return true
+}

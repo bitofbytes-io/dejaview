@@ -17,8 +17,7 @@ import (
 
 // EntryHandler handles entry-related requests
 type EntryHandler struct {
-	entryRepo  entryStore
-	personRepo *repository.PersonRepository
+	entryRepo entryStore
 }
 
 type entryStore interface {
@@ -28,11 +27,19 @@ type entryStore interface {
 }
 
 // NewEntryHandler creates a new EntryHandler
-func NewEntryHandler(entryRepo *repository.EntryRepository, personRepo *repository.PersonRepository) *EntryHandler {
-	return &EntryHandler{
-		entryRepo:  entryRepo,
-		personRepo: personRepo,
+func NewEntryHandler(entryRepo entryStore) *EntryHandler {
+	return &EntryHandler{entryRepo: entryRepo}
+}
+
+func parseGroupVersion(value string) (*int64, error) {
+	if value == "" {
+		return nil, nil
 	}
+	version, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || version < 0 {
+		return nil, errors.New("invalid group version")
+	}
+	return &version, nil
 }
 
 // Update updates an entry
@@ -46,11 +53,7 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := parseLimitedForm(w, r); err != nil {
-		if requestBodyTooLarge(w, err) {
-			return
-		}
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
+	if !acceptForm(w, r) {
 		return
 	}
 
@@ -63,30 +66,25 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		input.GroupNumber = &groupNumber
-		if supplied := r.FormValue("group_version"); supplied != "" {
-			version, err := strconv.ParseInt(supplied, 10, 64)
-			if err != nil || version < 0 {
-				http.Error(w, "Invalid group_version", http.StatusBadRequest)
-				return
-			}
-			input.GroupVersion = &version
+		input.GroupVersion, err = parseGroupVersion(r.FormValue("group_version"))
+		if err != nil {
+			http.Error(w, "Invalid group_version", http.StatusBadRequest)
+			return
 		}
 	}
 
 	if _, ok := r.Form["picked_by_person_id"]; ok {
-		pickedByStr := r.FormValue("picked_by_person_id")
-		if pickedByStr == "" {
-			nilID := uuid.Nil
-			input.PickedByPersonID = &nilID
-		} else {
-			pickedByID, err := uuid.Parse(pickedByStr)
+		// An omitted picker is unchanged. A submitted blank clears it.
+		pickedByID := uuid.Nil
+		if pickedByStr := r.FormValue("picked_by_person_id"); pickedByStr != "" {
+			pickedByID, err = uuid.Parse(pickedByStr)
 			if err != nil {
 				slog.Warn("invalid picked_by_person_id", "error", err, "picked_by_person_id", pickedByStr, "entry_id", entryID)
 				http.Error(w, "Invalid picked_by_person_id", http.StatusBadRequest)
 				return
 			}
-			input.PickedByPersonID = &pickedByID
 		}
+		input.PickedByPersonID = &pickedByID
 	}
 
 	err = h.entryRepo.Update(ctx, entryID, input)
@@ -132,10 +130,7 @@ func (h *EntryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := parseLimitedForm(w, r); err != nil {
-		if !requestBodyTooLarge(w, err) {
-			http.Error(w, "Invalid form data", http.StatusBadRequest)
-		}
+	if !acceptForm(w, r) {
 		return
 	}
 
@@ -211,6 +206,17 @@ func (h *EntryHandler) Reorder(w http.ResponseWriter, r *http.Request) {
 
 	slog.Info("entries reordered", "group_number", groupNum, "entry_count", len(entryIDs))
 	w.WriteHeader(http.StatusOK)
+}
+
+// A lost commit response cannot be counted as a confirmed failure.
+func writeResult(err error) string {
+	if err == nil {
+		return "success"
+	}
+	if errors.Is(err, repository.ErrCommitOutcomeUnknown) {
+		return "unknown"
+	}
+	return "failure"
 }
 
 // rejectChangedGroup asks the client to reload its numeric group selection.

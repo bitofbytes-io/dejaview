@@ -32,7 +32,7 @@ templ MovieDetailPage(entry *model.Entry, persons []*model.Person, isAuthenticat
 				<!-- Poster column: poster and group card -->
 				<div class="detail-col">
 					<div class="detail-poster">
-						@components.Poster(entry.Movie, "")
+						@components.Poster(entry.Movie, false)
 					</div>
 
 					<!-- Group & Actions (last on phones) -->
@@ -104,7 +104,9 @@ templ MovieDetailPage(entry *model.Entry, persons []*model.Person, isAuthenticat
 					}
 				</div>
 			</div>
-			@pickerSync()
+			if isAuthenticated {
+				@pickerSync()
+			}
 		</main>
 	}
 }
@@ -122,18 +124,16 @@ templ movieGroupCard(entry *model.Entry, persons []*model.Person, isAuthenticate
 			<select
 				id="picked-by"
 				name="picked_by_person_id"
+				data-movie-url={ "/movies/" + entry.ID.String() }
 				hx-put={ "/api/entries/" + entry.ID.String() }
 				hx-trigger="change"
+				hx-history="false"
 				hx-swap="none"
 				class="input-field"
 			>
 				<option value="">No one</option>
 				for _, person := range persons {
-					if entry.PickedByPersonID != nil && *entry.PickedByPersonID == person.ID {
-						<option value={ person.ID.String() } data-initial={ person.Initial } data-color={ person.ColorClass() } selected>{ person.Name }</option>
-					} else {
-						<option value={ person.ID.String() } data-initial={ person.Initial } data-color={ person.ColorClass() }>{ person.Name }</option>
-					}
+					<option value={ person.ID.String() } data-initial={ person.Initial } data-color={ person.ColorClass() } selected?={ entry.PickedByPersonID != nil && *entry.PickedByPersonID == person.ID }>{ person.Name }</option>
 				}
 			</select>
 		</div>
@@ -159,9 +159,7 @@ templ RatingsCard(entry *model.Entry, persons []*model.Person, isAuthenticated b
 		<div class="ratings-head mb-6">
 			<h2 class="card-title mb-0">Family ratings</h2>
 			<div class="flex flex-wrap items-center gap-3">
-				<div id="average-rating">
-					@components.AverageRating(entry.AverageRating(), entry.RatingCount(), len(persons))
-				</div>
+				@components.AverageRating(entry.AverageRating(), entry.RatingCount(), len(persons))
 				if isAuthenticated {
 					<button type="submit" class="btn-primary">Save ratings</button>
 				}
@@ -177,23 +175,91 @@ templ RatingsCard(entry *model.Entry, persons []*model.Person, isAuthenticated b
 }
 
 // pickerSync keeps the "Picked by" line under the title in step with the
-// picker select once a change has saved (the request swaps nothing).
+// picker select once a change has saved. The editable page opts out of
+// HTMX history snapshots because a save may finish after navigation.
 templ pickerSync() {
 	<script>
 		(function () {
-			var select = document.getElementById('picked-by');
-			var line = document.getElementById('detail-picker');
-			if (!select || !line) {
-				return;
-			}
+			const select = document.getElementById('picked-by');
+			const endpoint = select.getAttribute('hx-put');
+			// Multiple history responses can still carry a pre-save picker. Recheck
+			// edited movies on each new mount until a full page load resets the set.
+			const changed = window.__changedPickers ??= new Set();
+			let needsRead = changed.has(endpoint);
+			let saved = select.value;
+			let revision = 0;
+			let queued = false;
+			let saving = false;
+
+			// HTMX reads the queued value only once htmx:afterRequest returns.
+			// Capture changes even when the user comes back to the same option.
+			select.addEventListener('change', () => { queued = true; }, true);
+			select.addEventListener('htmx:beforeRequest', () => {
+				revision++;
+				saving = true;
+				queued = false;
+			});
 			select.addEventListener('htmx:afterRequest', function (evt) {
-				if (!evt.detail || !evt.detail.successful) {
+				saving = false;
+				const { successful, xhr, requestConfig } = evt.detail;
+				// Losing the reply does not tell us whether the write committed.
+				const uncertain = xhr.status === 0 || xhr.status >= 500;
+				if (successful || uncertain) changed.add(endpoint);
+				if (!select.isConnected) {
+					const current = document.getElementById('picked-by');
+					if ((successful || uncertain) && current?.getAttribute('hx-put') === endpoint) {
+						current.dispatchEvent(new Event('refreshPicker'));
+					}
 					return;
 				}
-				var option = select.options[select.selectedIndex];
-				var badge = line.querySelector('.picker-badge');
-				var name = line.querySelector('.detail-picker-name');
-				if (!option || !option.value) {
+				if (uncertain) {
+					showError('Picker save unconfirmed. Checking the saved choice.');
+				} else if (!successful) {
+					if (!queued) select.value = saved;
+					showError('Failed to save picker');
+				}
+				if (needsRead || uncertain) refreshPicker();
+				else if (successful) confirmPicker(requestConfig.parameters.picked_by_person_id);
+			});
+
+			select.addEventListener('refreshPicker', refreshPicker);
+			if (needsRead) refreshPicker();
+
+			async function refreshPicker() {
+				needsRead = true;
+				if (saving || queued) return;
+				const read = ++revision;
+				try {
+					const response = await fetch(select.dataset.movieUrl, { cache: 'no-store' });
+					if (!response.ok) throw new Error('Movie unavailable');
+					const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+					const picker = page.getElementById('picked-by');
+					if (picker?.getAttribute('hx-put') !== endpoint) throw new Error('Picker unavailable');
+					if (select.isConnected && revision === read) {
+						needsRead = false;
+						confirmPicker(picker.value);
+					}
+				} catch {
+					if (select.isConnected && revision === read) showError('Reload to see the latest picker');
+				}
+			}
+
+			function showError(message) {
+				document.body.dispatchEvent(new CustomEvent('showToast', { detail: { message, type: 'error' } }));
+			}
+
+			function confirmPicker(value) {
+				const option = Array.from(select.options).find(o => o.value === value);
+				if (!option) {
+					showError('Reload to see the latest picker');
+					return;
+				}
+				saved = value;
+				if (!queued && !saving) select.value = value;
+				const line = document.getElementById('detail-picker');
+				const badge = line.querySelector('.picker-badge');
+				const name = line.querySelector('.detail-picker-name');
+				if (!option.value) {
 					line.hidden = true;
 					return;
 				}
@@ -201,7 +267,7 @@ templ pickerSync() {
 				badge.textContent = option.dataset.initial || '';
 				name.textContent = 'Picked by ' + option.textContent.trim();
 				line.hidden = false;
-			});
+			}
 		})();
 	</script>
 }

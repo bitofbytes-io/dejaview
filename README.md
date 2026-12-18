@@ -92,6 +92,10 @@ The image also ships `/app/dejaview-migrate`, which applies the same migrations 
 
 Manage people in the app at `/people` (the **People** link in the header; sign in first). Add everyone who picks and rates movies, give each a unique one-letter initial and one of five colours (cyan, rose, amber, mint, violet), and rename or recolour them later. The initial is fixed once a person is added. A person who has ratings or has picked a movie can't be removed, so no scores or picks are lost; rename them instead.
 
+Ratings accept scores from 0 to 10 in tenths. Clear a score by leaving its field blank.
+
+**Rolling back the app** — Keep `step="0.1"` in `internal/ui/components/rating.templ` and regenerate the templates when building an older revision. The database already stores tenths. A half-point form blocks the entire save when an existing rating such as 7.3 is displayed, even if you edit a different person's score.
+
 Migration 003 seeds four example people (D, J, C and A) with the colours cyan, rose, amber and violet. On a new install, add your own people on the People page, then remove the examples before anyone picks or rates a movie. A movie counts in the Trophy Room (rating trophies, Genre Spotlight ratings, Family Top Five and the family-rated total) once all but one person has rated it, and always at least one: 3 of 4 people, or 1 of 2. Its score is the average of the ratings it has.
 
 Deleting or moving the last movie out of a group compacts later group numbers in the same transaction. Dashboard add requests carry `group_version`; an invalidated selection returns HTTP 409 and refreshes the groups. Numeric callers may omit the version to target the current numbering at request start; repository writes also reject numbering changes while waiting for the write lock. Reorders identify every entry by UUID and reject a changed group. The historical first group retains its eight-pick total until it disappears; a later group renumbered to 1 keeps the normal nine-pick total. Migration 015 persists this state independently of group numbers.
@@ -152,9 +156,11 @@ make run
 make test
 ```
 
+Set `DEJAVIEW_TEST_DATABASE_URL` to a dedicated PostgreSQL test database before running `make test`. The test user needs permission to create schemas. Without this variable the database tests are skipped. CI runs PostgreSQL 19 and checks `make test build`, `go vet ./...` and `go test -race ./...`.
+
 Database helpers are available as `make migrate`, `make migrate-status`, and `make migrate-down` when `DATABASE_URL` is configured.
 
-CI uses golangci-lint v2.15.0 for formatting, error handling and wrapping (errcheck, errorlint), HTTP response cleanup, security (gosec), static analysis, and Go vet checks. Intentional gosec exceptions are `//nolint:gosec` comments with a reason, or rules in `.golangci.yml` with a comment. With that version installed, run the same lint gate locally after generating the untracked assets:
+CI uses golangci-lint v2.16.0 for formatting, error handling and wrapping (errcheck, errorlint), HTTP response cleanup, security (gosec), static analysis, and Go vet checks. Intentional gosec exceptions are `//nolint:gosec` comments with a reason, or rules in `.golangci.yml` with a comment. With that version installed, run the same lint gate locally after generating the untracked assets:
 
 ```bash
 make templ tail-prod

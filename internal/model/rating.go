@@ -8,15 +8,15 @@ import (
 
 // Rating represents a family member's rating for a movie entry
 type Rating struct {
-	ID        uuid.UUID `json:"id"`
-	PersonID  uuid.UUID `json:"person_id"`
-	EntryID   uuid.UUID `json:"entry_id"`
-	Score     float64   `json:"score"` // 0.0 - 10.0
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        uuid.UUID
+	PersonID  uuid.UUID
+	EntryID   uuid.UUID
+	Score     float64 // 0.0 - 10.0
+	CreatedAt time.Time
+	UpdatedAt time.Time
 
 	// Joined data (populated by repository)
-	Person *Person `json:"person,omitempty"`
+	Person *Person
 }
 
 // ScoreColorClass returns the CSS class for a given score value

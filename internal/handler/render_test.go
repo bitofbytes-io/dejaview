@@ -13,14 +13,13 @@ import (
 
 	"github.com/a-h/templ"
 	"github.com/drywaters/dejaview/internal/auth"
-	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/session"
 	"github.com/drywaters/dejaview/internal/ui/pages"
 )
 
 func TestDashboardRenderErrorPreservesPartialResponse(t *testing.T) {
 	h := &DashboardHandler{entryRepo: &stubDashboardEntries{}, personRepo: &stubPersonRepo{}}
-	view := func([]pages.GroupData, []*model.Person, int, pages.RatingFilter, bool) templ.Component {
+	view := func(pages.DashboardData) templ.Component {
 		return templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
 			if _, err := io.WriteString(w, "<main>partial"); err != nil {
 				return err

@@ -136,7 +136,10 @@ templ toastScript() {
 			document.body.addEventListener('refreshGroups', function() {
 				const dashboard = document.getElementById('dashboard-content');
 				if (dashboard) {
-					htmx.ajax('GET', '/dashboard-content', {target: '#dashboard-content', swap: 'innerHTML'});
+					// htmx:afterRequest handles the user-facing retry message for both
+					// HTTP errors and network failures. Only the latter reject the promise.
+					htmx.ajax('GET', '/dashboard-content', {target: dashboard, swap: 'innerHTML'})
+						.catch(() => console.error('Dashboard refresh failed'));
 				}
 			});
 		})();

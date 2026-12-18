@@ -18,6 +18,7 @@ templ RatingDistributions(distributions []model.RatingDistribution) {
 	if len(distributions) > 0 {
 		<ul class="distribution-list">
 			for _, dist := range distributions {
+				{{ peak := dist.MostInBucket() }}
 				<li class={ "distribution-row", dist.Person.ColorClass() }>
 					<div class="distribution-head">
 						@PersonPill(dist.Person)
@@ -35,7 +36,7 @@ templ RatingDistributions(distributions []model.RatingDistribution) {
 										{ strconv.Itoa(count) }
 									}
 								</span>
-								<span class={ "distribution-bar", distributionBarClass(count, dist.MostInBucket()) } aria-hidden="true"></span>
+								<span class={ "distribution-bar", distributionBarClass(count, peak) } aria-hidden="true"></span>
 								<span class="distribution-tick" aria-hidden="true">{ strconv.Itoa(score) }</span>
 							</li>
 						}

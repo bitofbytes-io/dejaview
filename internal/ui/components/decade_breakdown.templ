@@ -13,10 +13,11 @@ import (
 templ DecadeBreakdown(decades model.DecadeBreakdown) {
 	if len(decades.Decades) > 0 {
 		<ol class="decade-list">
+			{{ peak := strconv.Itoa(decades.MostMovies()) }}
 			for _, decade := range decades.Decades {
 				<li class="decade-row">
 					<span class="decade-label">{ decadeLabel(decade.Decade) }</span>
-					<progress class="decade-bar" max={ strconv.Itoa(decades.MostMovies()) } value={ strconv.Itoa(decade.Movies) } aria-label={ decadeBarLabel(decade) }>
+					<progress class="decade-bar" max={ peak } value={ strconv.Itoa(decade.Movies) } aria-label={ decadeBarLabel(decade) }>
 						{ decadeMovies(decade.Movies) }
 					</progress>
 					<span class="decade-count">{ decadeMovies(decade.Movies) }</span>

@@ -1,18 +1,17 @@
 package repository
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 )
 
 func TestNormalizeUnknownRuntimeMigrationPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx := context.Background()
+	ctx, pool := testdb.Open(t)
 	var picker uuid.UUID
 	if err := pool.QueryRow(ctx, "SELECT id FROM persons LIMIT 1").Scan(&picker); err != nil {
 		t.Fatal(err)
@@ -59,8 +58,12 @@ func TestNormalizeUnknownRuntimeMigrationPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, stat := range stats {
-		if stat.Person.ID == picker && (stat.PicksWithKnownRuntime != 1 || stat.TotalRuntimePicked != 125) {
-			t.Fatalf("marathon runtime=%d picks=%d, want 125/1", stat.TotalRuntimePicked, stat.PicksWithKnownRuntime)
+		if stat.Person.ID == picker {
+			if stat.PicksWithKnownRuntime != 1 || stat.TotalRuntimePicked != 125 {
+				t.Fatalf("marathon runtime=%d picks=%d, want 125/1", stat.TotalRuntimePicked, stat.PicksWithKnownRuntime)
+			}
+			return
 		}
 	}
+	t.Fatalf("missing picker %s in trophy stats", picker)
 }

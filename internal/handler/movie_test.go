@@ -16,8 +16,27 @@ import (
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/repository"
 	"github.com/drywaters/dejaview/internal/tmdb"
+	"github.com/drywaters/dejaview/test-support/metrictest"
 	"github.com/google/uuid"
 )
+
+func TestSearchTMDBRendersAddForm(t *testing.T) {
+	client := &stubTMDBClient{results: []tmdb.SearchResult{{ID: 348, Title: "Alien"}}}
+	h := &MovieHandler{tmdbClient: client}
+	rec := httptest.NewRecorder()
+	h.SearchTMDB(rec, httptest.NewRequest(http.MethodGet, "/api/tmdb/search?q=+alien+", nil))
+	if rec.Code != http.StatusOK || client.query != "alien" {
+		t.Fatalf("status=%d query=%q", rec.Code, client.query)
+	}
+	for _, want := range []string{
+		"Alien", `hx-post="/api/tmdb/add"`, `name="tmdb_id"`, `value="348"`,
+		"group_number", "group_version",
+	} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("search result missing %q", want)
+		}
+	}
+}
 
 func TestSearchTMDBRejectsOverlongQuery(t *testing.T) {
 	handler := NewMovieHandler(nil, nil, nil, nil, nil)
@@ -98,6 +117,8 @@ func (s *stubMovieEntryRepo) Create(ctx context.Context, input model.CreateEntry
 }
 
 type stubTMDBClient struct {
+	query     string
+	results   []tmdb.SearchResult
 	beforeGet func()
 	details   *tmdb.MovieDetails
 	err       error
@@ -105,7 +126,8 @@ type stubTMDBClient struct {
 }
 
 func (s *stubTMDBClient) Search(ctx context.Context, query string) (*tmdb.SearchResponse, error) {
-	return &tmdb.SearchResponse{}, nil
+	s.query = query
+	return &tmdb.SearchResponse{Results: s.results}, nil
 }
 
 func (s *stubTMDBClient) GetMovie(ctx context.Context, tmdbID int) (*tmdb.MovieDetails, error) {
@@ -278,7 +300,9 @@ func TestEntryCreationMetrics(t *testing.T) {
 			}
 			entries := &stubMovieEntryRepo{
 				stateErr: tc.stateErr, checkErr: tc.checkErr, createErr: tc.entryErr,
-				beforeCreate: func() { assertDomainMetrics(t, m, "dejaview_entries_added_total", map[string]float64{}) },
+				beforeCreate: func() {
+					metrictest.AssertCounters(t, m.Handler(), "dejaview_entries_added_total", map[string]float64{})
+				},
 			}
 			client := &stubTMDBClient{details: tc.details, err: tc.tmdbErr}
 			h := &MovieHandler{movieRepo: movies, entryRepo: entries, tmdbClient: client, metrics: m}
@@ -296,9 +320,9 @@ func TestEntryCreationMetrics(t *testing.T) {
 			} else if len(entries.created) != 0 {
 				t.Fatal("unexpected entry creation attempt")
 			}
-			assertDomainMetrics(t, m, "dejaview_entries_added_total", want)
+			metrictest.AssertCounters(t, m.Handler(), "dejaview_entries_added_total", want)
 			// Only the real TMDB client counts its own HTTP requests, never the handler.
-			assertDomainMetrics(t, m, "dejaview_tmdb_lookups_total", map[string]float64{})
+			metrictest.AssertCounters(t, m.Handler(), "dejaview_tmdb_lookups_total", map[string]float64{})
 		})
 	}
 }

@@ -648,10 +648,6 @@ body.dv-crt::before { position: fixed; }
 .toast-enter { animation: slideIn 0.3s ease forwards; }
 .toast-exit { animation: slideOut 0.3s ease forwards; }
 
-/* HTMX states */
-.htmx-indicator { display: none; }
-.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline-block; }
-
 /* Drag and drop (static/dragdrop.js) */
 .draggable-item { cursor: grab; }
 .draggable-item:active { cursor: grabbing; }

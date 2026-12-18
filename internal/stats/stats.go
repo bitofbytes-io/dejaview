@@ -41,7 +41,6 @@ func Trophies(stats []model.TrophyStats) []model.Trophy {
 
 	return []model.Trophy{
 		{
-			ID:          "crowd-pleaser",
 			Title:       "Crowd Pleaser",
 			Description: "Whose picks earn the biggest family cheers",
 			Icon:        "popcorn",
@@ -49,7 +48,6 @@ func Trophies(stats []model.TrophyStats) []model.Trophy {
 			Value:       ratingValue(crowdWinners, crowdValue, "family average"),
 		},
 		{
-			ID:          "biggest-fan",
 			Title:       "Biggest Fan",
 			Description: "The one who always finds something to love",
 			Icon:        "star",
@@ -57,7 +55,6 @@ func Trophies(stats []model.TrophyStats) []model.Trophy {
 			Value:       ratingValue(fanWinners, fanValue, "average rating"),
 		},
 		{
-			ID:          "movie-marathoner",
 			Title:       "Movie Marathoner",
 			Description: "For keeping family movie night rolling",
 			Icon:        "stopwatch",
@@ -74,19 +71,15 @@ func maxWinners[T any](
 	metric func(T) float64,
 ) ([]*model.Person, float64) {
 	best := math.Inf(-1)
-	var winners []*model.Person
-
+	// Compare every tie to the same maximum. Near-equality is not transitive.
 	for _, stat := range stats {
-		winner := person(stat)
-		if winner == nil || !eligible(stat) {
-			continue
+		if person(stat) != nil && eligible(stat) {
+			best = max(best, metric(stat))
 		}
-		value := metric(stat)
-		switch {
-		case value > best && !nearlyEqual(value, best):
-			best = value
-			winners = []*model.Person{winner}
-		case nearlyEqual(value, best):
+	}
+	var winners []*model.Person
+	for _, stat := range stats {
+		if winner := person(stat); winner != nil && eligible(stat) && nearlyEqual(metric(stat), best) {
 			winners = append(winners, winner)
 		}
 	}
@@ -118,14 +111,15 @@ func runtimeValue(winners []*model.Person, minutes int) string {
 	return fmt.Sprintf("%s of picks", model.FormatRuntime(minutes))
 }
 
+type genreTotal struct {
+	ratingTotal float64
+	movies      int
+}
+
 // GenreSpotlight turns per-picker genre tallies into each person's
 // most-picked genre, the genre the family rates highest, and the Genre
 // Loyalist trophy for whoever concentrates their picks in one genre the most.
 func GenreSpotlight(stats []model.GenrePickStat) model.GenreSpotlight {
-	type genreTotal struct {
-		ratingTotal float64
-		movies      int
-	}
 	var order []uuid.UUID
 	favorites := map[uuid.UUID]model.PickerGenre{}
 	totals := map[string]genreTotal{}
@@ -155,26 +149,12 @@ func GenreSpotlight(stats []model.GenrePickStat) model.GenreSpotlight {
 		pickerGenres = append(pickerGenres, favorites[id])
 	}
 
-	var familyFavorite *model.GenreRating
-	for genre, total := range totals {
-		if total.movies < minFavoriteGenreMovies {
-			continue
-		}
-		candidate := model.GenreRating{
-			Genre: genre, AverageRating: total.ratingTotal / float64(total.movies), Movies: total.movies,
-		}
-		if familyFavorite == nil || betterGenreRating(candidate, *familyFavorite) {
-			familyFavorite = &candidate
-		}
-	}
-
 	winners, share := maxWinners(pickerGenres,
 		func(pick model.PickerGenre) *model.Person { return pick.Person },
 		func(pick model.PickerGenre) bool { return pick.TaggedPicks >= minLoyalistPicks },
 		func(pick model.PickerGenre) float64 { return float64(pick.Picks) / float64(pick.TaggedPicks) },
 	)
 	loyalist := model.Trophy{
-		ID:          "genre-loyalist",
 		Title:       "Genre Loyalist",
 		Description: "Knows what they like and sticks with it",
 		Icon:        "film-reel",
@@ -185,7 +165,33 @@ func GenreSpotlight(stats []model.GenrePickStat) model.GenreSpotlight {
 		loyalist.Value = fmt.Sprintf("%.0f%% of picks in one genre", share*100)
 	}
 
-	return model.GenreSpotlight{PickerGenres: pickerGenres, FamilyFavorite: familyFavorite, Loyalist: loyalist}
+	return model.GenreSpotlight{PickerGenres: pickerGenres, FamilyFavorite: familyFavorite(totals), Loyalist: loyalist}
+}
+
+func familyFavorite(totals map[string]genreTotal) *model.GenreRating {
+	best := math.Inf(-1)
+	for _, total := range totals {
+		if total.movies >= minFavoriteGenreMovies {
+			best = max(best, total.ratingTotal/float64(total.movies))
+		}
+	}
+	var favorite *model.GenreRating
+	for genre, total := range totals {
+		if total.movies < minFavoriteGenreMovies {
+			continue
+		}
+		candidate := model.GenreRating{
+			Genre: genre, AverageRating: total.ratingTotal / float64(total.movies), Movies: total.movies,
+		}
+		if !nearlyEqual(candidate.AverageRating, best) {
+			continue
+		}
+		if favorite == nil || candidate.Movies > favorite.Movies ||
+			(candidate.Movies == favorite.Movies && candidate.Genre < favorite.Genre) {
+			favorite = &candidate
+		}
+	}
+	return favorite
 }
 
 // TasteMatch lays out each pair's rating agreement as the lower
@@ -226,7 +232,6 @@ func TasteMatch(stats []model.TrophyStats, pairs []model.TastePair, mostDivisive
 		func(stat model.TrophyStats) float64 { return stat.AvgRatingGap },
 	)
 	match.Contrarian = model.Trophy{
-		ID:          "contrarian",
 		Title:       "Contrarian",
 		Description: "Rates to the beat of their own drum",
 		Icon:        "chart-up",
@@ -238,17 +243,4 @@ func TasteMatch(stats []model.TrophyStats, pairs []model.TastePair, mostDivisive
 	}
 
 	return match
-}
-
-// betterGenreRating orders genres by average rating, then by how many movies
-// back it up, then by name so the result never depends on map order.
-func betterGenreRating(a, b model.GenreRating) bool {
-	switch {
-	case !nearlyEqual(a.AverageRating, b.AverageRating):
-		return a.AverageRating > b.AverageRating
-	case a.Movies != b.Movies:
-		return a.Movies > b.Movies
-	default:
-		return a.Genre < b.Genre
-	}
 }

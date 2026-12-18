@@ -17,7 +17,7 @@ templ TopMovieList(movies []model.RankedMovie) {
 						{ strconv.Itoa(i + 1) }
 					</div>
 					<div class="top-movie-poster">
-						@Poster(ranked.Entry.Movie, "")
+						@Poster(ranked.Entry.Movie, false)
 					</div>
 					<div class="top-movie-info">
 						<h3 title={ ranked.Entry.Movie.Title }>{ ranked.Entry.Movie.Title }</h3>

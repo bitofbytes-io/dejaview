@@ -9,7 +9,6 @@ import (
 
 func TestMetricsAddrFileValidation(t *testing.T) {
 	setRequiredEnv(t)
-	t.Setenv("METRICS_ADDR_FILE", "")
 	path := filepath.Join(t.TempDir(), "metrics-addr")
 	t.Setenv("METRICS_ADDR", "127.0.0.1:9500")
 	t.Setenv("METRICS_ADDR_FILE", path)

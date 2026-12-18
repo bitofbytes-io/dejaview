@@ -22,62 +22,10 @@ func NewEntryRepository(pool *pgxpool.Pool) *EntryRepository {
 	return &EntryRepository{pool: pool}
 }
 
-// entrySelect reads an entry with its movie and picker. Callers append the
-// WHERE and ORDER BY clauses and read rows with scanEntry.
-const entrySelect = `
-	SELECT e.id, e.movie_id, e.group_number, e.position, e.added_at, e.picked_by_person_id,
-	       m.id, m.created_at, m.updated_at, m.title, m.release_year, m.poster_url, m.synopsis, m.runtime_minutes, m.tmdb_id, m.imdb_id, m.metadata_json,
-	       p.id, p.initial, p.name, p.color
+const entryJoins = `
 	FROM entries e
 	JOIN movies m ON e.movie_id = m.id
 	LEFT JOIN persons p ON e.picked_by_person_id = p.id`
-
-// scanEntry reads one entrySelect row.
-func scanEntry(row pgx.Row) (*model.Entry, error) {
-	entry := &model.Entry{}
-	movie := &model.Movie{}
-	var pickedByPersonDBID *uuid.UUID
-	var pickedByInitial *string
-	var pickedByName *string
-	var pickedByColor *string
-
-	if err := row.Scan(
-		&entry.ID,
-		&entry.MovieID,
-		&entry.GroupNumber,
-		&entry.Position,
-		&entry.AddedAt,
-		&entry.PickedByPersonID,
-		&movie.ID,
-		&movie.CreatedAt,
-		&movie.UpdatedAt,
-		&movie.Title,
-		&movie.ReleaseYear,
-		&movie.PosterURL,
-		&movie.Synopsis,
-		&movie.RuntimeMinutes,
-		&movie.TMDBId,
-		&movie.IMDBId,
-		&movie.MetadataJSON,
-		&pickedByPersonDBID,
-		&pickedByInitial,
-		&pickedByName,
-		&pickedByColor,
-	); err != nil {
-		return nil, err
-	}
-
-	entry.Movie = movie
-	if pickedByPersonDBID != nil && pickedByInitial != nil && pickedByName != nil && pickedByColor != nil {
-		entry.PickedByPerson = &model.Person{
-			ID:      *pickedByPersonDBID,
-			Initial: *pickedByInitial,
-			Name:    *pickedByName,
-			Color:   *pickedByColor,
-		}
-	}
-	return entry, nil
-}
 
 // Create adds a movie to the end of a group. The group must be an existing
 // group or the next new one (the highest group + 1, or 1 if empty); otherwise
@@ -145,7 +93,18 @@ func (r *EntryRepository) Create(ctx context.Context, input model.CreateEntryInp
 
 // GetByID retrieves an entry by its ID with movie and ratings
 func (r *EntryRepository) GetByID(ctx context.Context, id uuid.UUID) (*model.Entry, error) {
-	entry, err := scanEntry(r.pool.QueryRow(ctx, entrySelect+` WHERE e.id = $1`, id))
+	const query = `SELECT e.id, e.movie_id, e.group_number, e.position, e.added_at, e.picked_by_person_id,
+		m.created_at, m.updated_at, m.title, m.release_year, m.poster_url, m.synopsis,
+		m.runtime_minutes, m.tmdb_id, m.imdb_id, m.metadata_json,
+		p.id, p.initial, p.name, p.color` + entryJoins + ` WHERE e.id = $1`
+	movie := &model.Movie{}
+	entry := &model.Entry{Movie: movie}
+	var picker nullablePerson
+	err := r.pool.QueryRow(ctx, query, id).Scan(
+		&entry.ID, &entry.MovieID, &entry.GroupNumber, &entry.Position, &entry.AddedAt, &entry.PickedByPersonID,
+		&movie.CreatedAt, &movie.UpdatedAt, &movie.Title, &movie.ReleaseYear, &movie.PosterURL, &movie.Synopsis,
+		&movie.RuntimeMinutes, &movie.TMDBId, &movie.IMDBId, &movie.MetadataJSON,
+		&picker.id, &picker.initial, &picker.name, &picker.color)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -153,16 +112,12 @@ func (r *EntryRepository) GetByID(ctx context.Context, id uuid.UUID) (*model.Ent
 		return nil, fmt.Errorf("get entry by id: %w", err)
 	}
 
-	if err := r.loadRatings(ctx, []*model.Entry{entry}); err != nil {
+	movie.ID = entry.MovieID
+	entry.PickedByPerson = picker.person()
+	if err := loadEntryRatings(ctx, r.pool, []*model.Entry{entry}); err != nil {
 		return nil, err
 	}
 	return entry, nil
-}
-
-// ListAll retrieves every entry with movie and ratings, newest group first
-// and, within a group, in display order (highest position first).
-func (r *EntryRepository) ListAll(ctx context.Context) ([]*model.Entry, error) {
-	return r.listAll(ctx, r.pool)
 }
 
 // ListDashboard reads group state and displayed entries from the same snapshot.
@@ -176,13 +131,31 @@ func (r *EntryRepository) ListDashboard(ctx context.Context) ([]*model.Entry, mo
 	if err != nil {
 		return nil, state, err
 	}
-	entries, err := r.listAll(ctx, tx)
+	entries, err := dashboardEntries(ctx, tx)
 	return entries, state, err
 }
 
-func (r *EntryRepository) listAll(ctx context.Context, db entryQuerier) ([]*model.Entry, error) {
-	rows, err := db.Query(ctx, entrySelect+`
-		ORDER BY e.group_number DESC, e.position DESC`)
+// The dashboard and top movies share poster fields. Keep synopsis and
+// TMDB metadata on the detail query only.
+const posterColumns = `e.id, e.group_number, m.title, m.release_year, m.poster_url,
+	p.id, p.initial, p.name, p.color`
+
+func scanPoster(row pgx.Row, extra ...any) (*model.Entry, error) {
+	movie := &model.Movie{}
+	entry := &model.Entry{Movie: movie}
+	var picker nullablePerson
+	fields := []any{&entry.ID, &entry.GroupNumber, &movie.Title, &movie.ReleaseYear, &movie.PosterURL,
+		&picker.id, &picker.initial, &picker.name, &picker.color}
+	if err := row.Scan(append(fields, extra...)...); err != nil {
+		return nil, fmt.Errorf("scan poster: %w", err)
+	}
+	entry.PickedByPerson = picker.person()
+	return entry, nil
+}
+
+func dashboardEntries(ctx context.Context, tx pgx.Tx) ([]*model.Entry, error) {
+	const query = `SELECT ` + posterColumns + entryJoins + ` ORDER BY e.group_number DESC, e.position DESC`
+	rows, err := tx.Query(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("list entries: %w", err)
 	}
@@ -190,9 +163,9 @@ func (r *EntryRepository) listAll(ctx context.Context, db entryQuerier) ([]*mode
 
 	var entries []*model.Entry
 	for rows.Next() {
-		entry, err := scanEntry(rows)
+		entry, err := scanPoster(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scan entry: %w", err)
+			return nil, err
 		}
 		entries = append(entries, entry)
 	}
@@ -200,7 +173,7 @@ func (r *EntryRepository) listAll(ctx context.Context, db entryQuerier) ([]*mode
 		return nil, fmt.Errorf("list entries rows: %w", err)
 	}
 
-	if err := loadEntryRatings(ctx, db, entries); err != nil {
+	if err := loadEntryRatings(ctx, tx, entries); err != nil {
 		return nil, err
 	}
 	return entries, nil
@@ -270,24 +243,24 @@ func (r *EntryRepository) Update(ctx context.Context, id uuid.UUID, input model.
 		}
 	}
 
-	query := `
-		UPDATE entries
-		SET picked_by_person_id = CASE
-		    	WHEN $2::uuid IS NULL THEN picked_by_person_id
-		    	WHEN $2::uuid = '00000000-0000-0000-0000-000000000000'::uuid THEN NULL
-		    	ELSE $2::uuid
-		    END
-		WHERE id = $1`
-
-	tag, err := tx.Exec(ctx, query, id, input.PickedByPersonID)
-	if isForeignKeyViolation(err, "entries_picked_by_person_id_fkey") {
-		return ErrPersonNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("update entry: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrEntryNotFound
+	// Moving already checked existence. An empty update still needs to
+	// distinguish a missing entry from an existing one.
+	if input.PickedByPersonID != nil || input.GroupNumber == nil {
+		tag, err := tx.Exec(ctx, `
+			UPDATE entries SET picked_by_person_id =
+				CASE WHEN $2::uuid IS NULL THEN picked_by_person_id
+				     ELSE NULLIF($2, '00000000-0000-0000-0000-000000000000'::uuid)
+				END
+			WHERE id = $1`, id, input.PickedByPersonID)
+		if isForeignKeyViolation(err, "entries_picked_by_person_id_fkey") {
+			return ErrPersonNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("update entry: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrEntryNotFound
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

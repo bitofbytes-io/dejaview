@@ -1,20 +1,18 @@
 package repository
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"testing"
-	"time"
+
+	"github.com/drywaters/dejaview/test-support/testdb"
 )
 
 // TestRatingDistributionsPostgres covers the per-person score histogram:
 // whole-point buckets with halves rounding up, exact means, every rating
 // counting, and people with no ratings left out.
 func TestRatingDistributionsPostgres(t *testing.T) {
-	pool := ratingTestPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, pool := testdb.Open(t)
 	entries := NewEntryRepository(pool)
 	stats := NewStatsRepository(pool)
 

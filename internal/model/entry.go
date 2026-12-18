@@ -8,17 +8,17 @@ import (
 
 // Entry represents a movie entry in a watch group
 type Entry struct {
-	ID               uuid.UUID  `json:"id"`
-	MovieID          uuid.UUID  `json:"movie_id"`
-	GroupNumber      int        `json:"group_number"`
-	Position         int        `json:"position"` // Position within the group (1 = first)
-	AddedAt          time.Time  `json:"added_at"`
-	PickedByPersonID *uuid.UUID `json:"picked_by_person_id,omitempty"`
+	ID               uuid.UUID
+	MovieID          uuid.UUID
+	GroupNumber      int
+	Position         int // Position within the group (1 = first)
+	AddedAt          time.Time
+	PickedByPersonID *uuid.UUID
 
 	// Joined data (populated by repository)
-	Movie          *Movie    `json:"movie,omitempty"`
-	Ratings        []*Rating `json:"ratings,omitempty"`
-	PickedByPerson *Person   `json:"picked_by_person,omitempty"`
+	Movie          *Movie
+	Ratings        []*Rating
+	PickedByPerson *Person
 }
 
 // EntryGroupState tracks mutable group numbering and the historical first group.
@@ -37,17 +37,17 @@ func (s EntryGroupState) Capacity(group int) int {
 
 // CreateEntryInput represents the input for creating an entry
 type CreateEntryInput struct {
-	MovieID          uuid.UUID  `json:"movie_id"`
-	GroupNumber      int        `json:"group_number"`
-	GroupVersion     *int64     `json:"group_version,omitempty"`
-	PickedByPersonID *uuid.UUID `json:"picked_by_person_id,omitempty"`
+	MovieID          uuid.UUID
+	GroupNumber      int
+	GroupVersion     *int64
+	PickedByPersonID *uuid.UUID
 }
 
 // UpdateEntryInput represents the input for updating an entry
 type UpdateEntryInput struct {
-	GroupNumber      *int       `json:"group_number,omitempty"`
-	GroupVersion     *int64     `json:"group_version,omitempty"`
-	PickedByPersonID *uuid.UUID `json:"picked_by_person_id,omitempty"`
+	GroupNumber      *int
+	GroupVersion     *int64
+	PickedByPersonID *uuid.UUID
 }
 
 // AverageRating returns the average rating for this entry, or nil if no ratings
