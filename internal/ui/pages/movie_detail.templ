@@ -181,33 +181,62 @@ templ pickerSync() {
 		(function () {
 			const select = document.getElementById('picked-by');
 			const endpoint = select.getAttribute('hx-put');
+			let saved = select.value;
+			let revision = 0;
+			let queued = false;
+			let saving = false;
+
 			// HTMX reads the queued value only once htmx:afterRequest returns.
-			// Capture changes before HTMX handles them, even on a return to the same option.
-			let queuedChange = false;
-			select.addEventListener('change', () => { queuedChange = true; }, true);
-			select.addEventListener('htmx:beforeRequest', () => { queuedChange = false; });
+			// Capture changes even when the user comes back to the same option.
+			select.addEventListener('change', () => { queued = true; }, true);
+			select.addEventListener('htmx:beforeRequest', () => {
+				saving = true;
+				queued = false;
+			});
 			select.addEventListener('htmx:afterRequest', function (evt) {
+				saving = false;
 				if (!evt.detail.successful) {
 					if (!select.isConnected) return;
-					if (!queuedChange) {
-						const saved = Array.from(select.options).find(o => o.defaultSelected);
-						select.value = saved?.value || '';
-					}
-					document.body.dispatchEvent(new CustomEvent('showToast', {
-						detail: { message: 'Failed to save picker', type: 'error' }
-					}));
+					if (!queued) select.value = saved;
+					showError('Failed to save picker');
 					return;
 				}
-				// Back may already have opened this movie again while the PUT was pending.
+				if (select.isConnected) {
+					confirmPicker(evt.detail.requestConfig.parameters.picked_by_person_id);
+					return;
+				}
+				// A later visit may have saved another choice. Ask its picker to
+				// read the current value instead of replaying this old response.
 				const current = document.getElementById('picked-by');
-				if (current?.getAttribute('hx-put') !== endpoint) return;
-				const saved = evt.detail.requestConfig.parameters.picked_by_person_id;
-				const option = Array.from(current.options).find(o => o.value === saved);
+				if (current?.getAttribute('hx-put') === endpoint) {
+					current.dispatchEvent(new Event('refreshPicker'));
+				}
+			});
+
+			select.addEventListener('refreshPicker', async function () {
+				const read = ++revision;
+				try {
+					const response = await fetch(location.href, { cache: 'no-store' });
+					if (!response.ok) throw new Error('Movie unavailable');
+					const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+					const picker = page.getElementById('picked-by');
+					if (picker?.getAttribute('hx-put') !== endpoint) throw new Error('Picker unavailable');
+					if (select.isConnected && revision === read) confirmPicker(picker.value);
+				} catch {
+					if (select.isConnected && revision === read) showError('Reload to see the latest picker');
+				}
+			});
+
+			function showError(message) {
+				document.body.dispatchEvent(new CustomEvent('showToast', { detail: { message, type: 'error' } }));
+			}
+
+			function confirmPicker(value) {
+				revision++;
+				const option = Array.from(select.options).find(o => o.value === value);
 				if (!option) return;
-				const pending = current === select ? queuedChange : current.classList.contains('htmx-request');
-				const value = pending ? current.value : saved;
-				for (const item of current.options) item.defaultSelected = item === option;
-				current.value = value;
+				saved = value;
+				if (!queued && !saving) select.value = value;
 				const line = document.getElementById('detail-picker');
 				const badge = line.querySelector('.picker-badge');
 				const name = line.querySelector('.detail-picker-name');
@@ -219,7 +248,7 @@ templ pickerSync() {
 				badge.textContent = option.dataset.initial || '';
 				name.textContent = 'Picked by ' + option.textContent.trim();
 				line.hidden = false;
-			});
+			}
 		})();
 	</script>
 }
