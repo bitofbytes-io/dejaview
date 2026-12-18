@@ -182,11 +182,10 @@ templ pickerSync() {
 		(function () {
 			const select = document.getElementById('picked-by');
 			const endpoint = select.getAttribute('hx-put');
-			// An earlier history GET can replace even a still-connected select.
-			// Carry writes into the next visit separately from this visit's reads.
+			// Multiple history responses can still carry a pre-save picker. Recheck
+			// edited movies on each new mount until a full page load resets the set.
 			const changed = window.__changedPickers ??= new Set();
 			let needsRead = changed.has(endpoint);
-			let changedHere = false;
 			let saved = select.value;
 			let revision = 0;
 			let queued = false;
@@ -205,10 +204,7 @@ templ pickerSync() {
 				const { successful, xhr, requestConfig } = evt.detail;
 				// Losing the reply does not tell us whether the write committed.
 				const uncertain = xhr.status === 0 || xhr.status >= 500;
-				if (successful || uncertain) {
-					changedHere = true;
-					changed.add(endpoint);
-				}
+				if (successful || uncertain) changed.add(endpoint);
 				if (!select.isConnected) {
 					const current = document.getElementById('picked-by');
 					if ((successful || uncertain) && current?.getAttribute('hx-put') === endpoint) {
@@ -241,7 +237,6 @@ templ pickerSync() {
 					if (picker?.getAttribute('hx-put') !== endpoint) throw new Error('Picker unavailable');
 					if (select.isConnected && revision === read) {
 						needsRead = false;
-						if (!changedHere) changed.delete(endpoint);
 						confirmPicker(picker.value);
 					}
 				} catch {
