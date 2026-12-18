@@ -25,7 +25,7 @@ func TestDashboardControls(t *testing.T) {
 	}
 	filter := RatingFilter{Waiting: []Waiting{{Person: ben, Count: 1}}}
 	addMovie := []string{"Add movie", `id="movie-search"`, `id="add-group-select"`, "/api/tmdb/search", `id="search-results"`}
-	reorder := []string{"sortable-grid", "draggable-item", "Drag to reorder"}
+	reorder := []string{"sortable-grid", "draggable-item", `draggable="true"`, "Drag to reorder"}
 
 	visitor := render(t, DashboardContent(groups, persons, 2, filter, false))
 	assertOmits(t, visitor, addMovie...)

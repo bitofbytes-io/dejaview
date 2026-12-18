@@ -104,7 +104,9 @@ templ MovieDetailPage(entry *model.Entry, persons []*model.Person, isAuthenticat
 					}
 				</div>
 			</div>
-			@pickerSync()
+			if isAuthenticated {
+				@pickerSync()
+			}
 		</main>
 	}
 }
@@ -129,11 +131,7 @@ templ movieGroupCard(entry *model.Entry, persons []*model.Person, isAuthenticate
 			>
 				<option value="">No one</option>
 				for _, person := range persons {
-					if entry.PickedByPersonID != nil && *entry.PickedByPersonID == person.ID {
-						<option value={ person.ID.String() } data-initial={ person.Initial } data-color={ person.ColorClass() } selected>{ person.Name }</option>
-					} else {
-						<option value={ person.ID.String() } data-initial={ person.Initial } data-color={ person.ColorClass() }>{ person.Name }</option>
-					}
+					<option value={ person.ID.String() } data-initial={ person.Initial } data-color={ person.ColorClass() } selected?={ entry.PickedByPersonID != nil && *entry.PickedByPersonID == person.ID }>{ person.Name }</option>
 				}
 			</select>
 		</div>
@@ -159,9 +157,7 @@ templ RatingsCard(entry *model.Entry, persons []*model.Person, isAuthenticated b
 		<div class="ratings-head mb-6">
 			<h2 class="card-title mb-0">Family ratings</h2>
 			<div class="flex flex-wrap items-center gap-3">
-				<div id="average-rating">
-					@components.AverageRating(entry.AverageRating(), entry.RatingCount(), len(persons))
-				</div>
+				@components.AverageRating(entry.AverageRating(), entry.RatingCount(), len(persons))
 				if isAuthenticated {
 					<button type="submit" class="btn-primary">Save ratings</button>
 				}
@@ -181,18 +177,26 @@ templ RatingsCard(entry *model.Entry, persons []*model.Person, isAuthenticated b
 templ pickerSync() {
 	<script>
 		(function () {
-			var select = document.getElementById('picked-by');
-			var line = document.getElementById('detail-picker');
-			if (!select || !line) {
-				return;
-			}
+			const select = document.getElementById('picked-by');
+			const line = document.getElementById('detail-picker');
+			let saved = select.value;
 			select.addEventListener('htmx:afterRequest', function (evt) {
-				if (!evt.detail || !evt.detail.successful) {
+				// Another selection may already be queued while this PUT finishes.
+				const submitted = evt.detail.requestConfig.parameters.picked_by_person_id;
+				if (!evt.detail.successful) {
+					if (select.value === submitted) select.value = saved;
+					document.body.dispatchEvent(new CustomEvent('showToast', {
+						detail: { message: 'Failed to save picker', type: 'error' }
+					}));
 					return;
 				}
-				var option = select.options[select.selectedIndex];
-				var badge = line.querySelector('.picker-badge');
-				var name = line.querySelector('.detail-picker-name');
+				saved = submitted;
+				const option = Array.from(select.options).find(o => o.value === saved);
+				const pending = select.value;
+				for (const item of select.options) item.defaultSelected = item === option;
+				select.value = pending;
+				const badge = line.querySelector('.picker-badge');
+				const name = line.querySelector('.detail-picker-name');
 				if (!option || !option.value) {
 					line.hidden = true;
 					return;

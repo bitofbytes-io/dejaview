@@ -12,6 +12,7 @@ templ Poster(movie *model.Movie, size string) {
 	if movie.PosterURL != nil && *movie.PosterURL != "" {
 		<img
 			src={ *movie.PosterURL }
+				draggable="false"
 			alt={ movie.Title }
 			class={ "poster-image", size }
 			loading="lazy"
@@ -28,7 +29,7 @@ templ Poster(movie *model.Movie, size string) {
 
 // PosterCard shows scores followed by outlined initials for missing ratings.
 templ PosterCard(entry *model.Entry, persons []*model.Person) {
-	<a href={ templ.SafeURL("/movies/" + entry.ID.String()) } class="poster-card">
+	<a draggable="false" href={ templ.SafeURL("/movies/" + entry.ID.String()) } class="poster-card">
 		if entry.PickedByPerson != nil {
 			<span class={ "picker-badge", entry.PickedByPerson.ColorClass() } title={ "Picked by " + entry.PickedByPerson.Name }>
 				{ entry.PickedByPerson.Initial }
@@ -55,8 +56,8 @@ templ PosterCard(entry *model.Entry, persons []*model.Person) {
 
 // DraggablePosterCard adds a reorder handle to the poster.
 templ DraggablePosterCard(entry *model.Entry, persons []*model.Person) {
-	<div class="draggable-item" data-entry-id={ entry.ID.String() }>
-		<div class="drag-handle" aria-label="Drag to reorder" title="Drag to reorder">
+	<div class="draggable-item" draggable="true" data-entry-id={ entry.ID.String() }>
+		<div class="drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">
 			<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
 				<path d="M7 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 2zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 14zm6-8a2 2 0 1 0-.001-4.001A2 2 0 0 0 13 6zm0 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 14z"/>
 			</svg>

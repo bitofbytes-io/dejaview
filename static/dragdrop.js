@@ -2,98 +2,61 @@
 (function() {
     'use strict';
 
-    // Initialize drag and drop for all sortable grids
-    function initDragDrop() {
-        document.querySelectorAll('.sortable-grid').forEach(initGrid);
-    }
+    // Document listeners survive partial swaps and HTMX's serialized history.
+    let drag = null;
+    const saving = new Set();
 
-    function initGrid(grid) {
-        const groupNum = grid.dataset.group;
-        if (!groupNum) return;
-
-        let draggedItem = null;
-
-        grid.querySelectorAll('.draggable-item').forEach(item => {
-            if (item.dataset.dndBound === 'true') {
-                return;
-            }
-            item.dataset.dndBound = 'true';
-
-            item.setAttribute('draggable', 'true');
-
-            const handle = item.querySelector('.drag-handle');
-            if (handle) {
-                handle.setAttribute('draggable', 'true');
-            }
-
-            item.querySelectorAll('a, img').forEach(el => {
-                el.setAttribute('draggable', 'false');
-            });
-        });
-
-        if (grid.dataset.dndGridBound === 'true') {
+    document.addEventListener('dragstart', function(e) {
+        const item = e.target.closest('.draggable-item');
+        const grid = item?.closest('.sortable-grid');
+        if (!grid) return;
+        if (saving.has(grid.dataset.group)) {
+            e.preventDefault();
             return;
         }
-        grid.dataset.dndGridBound = 'true';
+        drag = { grid, item, next: item.nextElementSibling };
+        item.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', item.dataset.entryId);
+        if (e.target !== item) e.dataTransfer.setDragImage(item, 20, 20);
+    });
 
-        grid.addEventListener('dragstart', function(e) {
-            const targetItem = e.target.closest('.draggable-item');
-            if (!targetItem || !grid.contains(targetItem)) return;
+    document.addEventListener('dragover', function(e) {
+        if (!drag || !drag.grid.contains(e.target)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const over = e.target.closest('.draggable-item');
+        if (!over || over === drag.item) return;
 
-            draggedItem = targetItem;
-            draggedItem.classList.add('dragging');
+        const rect = over.getBoundingClientRect();
+        const after = e.clientX > rect.left + rect.width / 2 || e.clientY > rect.top + rect.height / 2;
+        drag.grid.insertBefore(drag.item, after ? over.nextSibling : over);
+    });
 
-            if (e.dataTransfer) {
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', targetItem.dataset.entryId || '');
-                if (e.target.classList && e.target.classList.contains('drag-handle')) {
-                    e.dataTransfer.setDragImage(targetItem, 20, 20);
-                }
-            }
-        });
+    document.addEventListener('drop', function(e) {
+        if (!drag || !drag.grid.contains(e.target)) return;
+        e.preventDefault();
+        const { grid, item, next } = drag;
+        drag = null;
+        item.classList.remove('dragging');
+        if (item.nextElementSibling !== next) saveOrder(grid, grid.dataset.group);
+    });
 
-        grid.addEventListener('dragend', function(e) {
-            if (!draggedItem) return;
-
-            draggedItem.classList.remove('dragging');
-            draggedItem = null;
-
-            // Save the new order
-            saveOrder(grid, groupNum);
-        });
-
-        grid.addEventListener('dragover', function(e) {
-            if (!draggedItem) return;
-
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-
-            const overItem = e.target.closest('.draggable-item');
-            if (!overItem || overItem === draggedItem) return;
-
-            const rect = overItem.getBoundingClientRect();
-            const midX = rect.left + rect.width / 2;
-            const midY = rect.top + rect.height / 2;
-            const afterElement = (e.clientX > midX || e.clientY > midY);
-
-            if (afterElement) {
-                overItem.parentNode.insertBefore(draggedItem, overItem.nextSibling);
-            } else {
-                overItem.parentNode.insertBefore(draggedItem, overItem);
-            }
-        });
-
-        // Handle drop on the grid itself
-        grid.addEventListener('dragover', function(e) {
-            e.preventDefault();
-        });
-
-        grid.addEventListener('drop', function(e) {
-            e.preventDefault();
-        });
+    function cancelDrag() {
+        if (!drag) return;
+        const { grid, item, next } = drag;
+        drag = null;
+        item.classList.remove('dragging');
+        if (item.parentElement === grid && (!next || next.parentElement === grid)) {
+            grid.insertBefore(item, next);
+        }
     }
 
+    document.addEventListener('dragend', cancelDrag);
+    document.addEventListener('htmx:beforeHistorySave', cancelDrag);
+
     function saveOrder(grid, groupNum) {
+        saving.add(groupNum);
         const items = grid.querySelectorAll('.draggable-item');
         const entryIds = Array.from(items).map(item => item.dataset.entryId);
 
@@ -117,7 +80,8 @@
         .catch(error => {
             console.error('Error saving order:', error);
             orderNotSaved('Failed to save order');
-        });
+        })
+        .finally(() => saving.delete(groupNum));
     }
 
     // orderNotSaved reports the failure and reloads the groups, so the page
@@ -133,9 +97,4 @@
         }));
     }
 
-    // Initialize on page load
-    document.addEventListener('DOMContentLoaded', initDragDrop);
-
-    // Reinitialize after HTMX content swaps
-    document.body.addEventListener('htmx:afterSettle', initDragDrop);
 })();

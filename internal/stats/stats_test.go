@@ -56,6 +56,31 @@ func TestTrophiesSharesExactTies(t *testing.T) {
 	}
 }
 
+func TestNearTiesUseTheSameMaximum(t *testing.T) {
+	genres := []model.GenrePickStat{
+		{Genre: "Action", RatedPicks: 120, RatingTotal: 840},
+		{Genre: "Drama", RatedPicks: 110, RatingTotal: 770 + 1.0/120},
+		{Genre: "Horror", RatedPicks: 100, RatingTotal: 700 + 2.0/120},
+	}
+	// Only Drama and Horror are within the tolerance of the highest score.
+	for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+		var picks []model.GenrePickStat
+		var stats []model.TrophyStats
+		for _, i := range order {
+			g := genres[i]
+			picks = append(picks, g)
+			stats = append(stats, model.TrophyStats{Person: testPerson(g.Genre, g.Genre[:1]),
+				AvgRatingGiven: g.RatingTotal / float64(g.RatedPicks), RatingsGiven: g.RatedPicks})
+		}
+		if got := GenreSpotlight(picks).FamilyFavorite; got == nil || got.Genre != "Drama" {
+			t.Fatalf("order %v: favorite %+v, want Drama", order, got)
+		}
+		if got := Trophies(stats)[1].Winners; len(got) != 2 || got[0].Name != "Drama" || got[1].Name != "Horror" {
+			t.Fatalf("order %v: winners %v, want Drama and Horror", order, got)
+		}
+	}
+}
+
 func TestTrophiesLeavesIneligibleAwardsOpen(t *testing.T) {
 	trophies := Trophies([]model.TrophyStats{{Person: testPerson("Daniel", "D")}})
 

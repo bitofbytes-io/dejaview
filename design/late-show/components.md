@@ -116,7 +116,7 @@ The score or initial and the color class from `model.ScoreColorClass`.
 
 ## RatingInput
 
-One family member's score on the detail page: `rating-row` with the person's initial disc and name, and a `rating-input` (0–10, step 0.5).
+One family member's score on the detail page: `rating-row` with the person's initial disc and name, and a `rating-input` (0–10, step 0.1).
 
 ### Use
 - Rows sit in a 1-column list on phones, 2 columns from 640px.

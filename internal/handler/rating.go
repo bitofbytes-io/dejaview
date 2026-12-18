@@ -1,13 +1,14 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
 	"math"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -170,8 +171,8 @@ func parseRatingChanges(form url.Values) ([]model.RatingChange, error) {
 		change := model.RatingChange{PersonID: personID}
 		if value := strings.TrimSpace(values[0]); value != "" {
 			score, err := strconv.ParseFloat(value, 64)
-			if err != nil || math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 10 {
-				return nil, errors.New("ratings must be numbers from 0 to 10")
+			if err != nil || math.IsNaN(score) || math.IsInf(score, 0) || score < 0 || score > 10 || math.Round(score*10) != score*10 {
+				return nil, errors.New("ratings must be from 0 to 10 in tenths")
 			}
 			if previous, err := strconv.ParseFloat(form.Get(original), 64); err == nil && previous == score {
 				continue
@@ -183,6 +184,6 @@ func parseRatingChanges(form url.Values) ([]model.RatingChange, error) {
 		changes = append(changes, change)
 	}
 	// Stable locking order also avoids deadlocks between overlapping submissions.
-	sort.Slice(changes, func(i, j int) bool { return changes[i].PersonID.String() < changes[j].PersonID.String() })
+	slices.SortFunc(changes, func(a, b model.RatingChange) int { return bytes.Compare(a.PersonID[:], b.PersonID[:]) })
 	return changes, nil
 }

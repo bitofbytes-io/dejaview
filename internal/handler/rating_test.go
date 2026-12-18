@@ -139,7 +139,7 @@ func TestSaveRatings_InvalidBatchDoesNotWrite(t *testing.T) {
 	valid := "rating[" + uuid.NewString() + "]=8"
 	cases := []string{
 		"rating[not-a-uuid]=7", "rating[" + personID + "]=NaN", "rating[" + personID + "]=Inf",
-		"rating[" + personID + "]=-1", "rating[" + personID + "]=11", "rating[" + personID + "]=abc",
+		"rating[" + personID + "]=-1", "rating[" + personID + "]=7.45", "rating[" + personID + "]=11", "rating[" + personID + "]=abc",
 		"rating[" + personID + "]=7&rating[" + personID + "]=8", "rating[" + personID + "=7",
 		"rating[" + personID + "]=7&rating[" + strings.ToUpper(personID) + "]=8",
 	}

@@ -62,11 +62,23 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	redirectURL := r.PostForm.Get("redirect")
+	if !isValidRedirect(redirectURL) {
+		redirectURL = ""
+	}
+	retry := func(reason string) {
+		h.metrics.LoginFailure(reason)
+		query := url.Values{"error": {reason}}
+		if redirectURL != "" {
+			query.Set("redirect", redirectURL)
+		}
+		http.Redirect(w, r, "/login?"+query.Encode(), http.StatusSeeOther)
+	}
+
 	apiKey := r.FormValue("api_key")
 	if apiKey == "" {
 		slog.Info("login failed", "reason", "missing_key")
-		h.metrics.LoginFailure("missing_key")
-		http.Redirect(w, r, "/login?error=missing_key", http.StatusSeeOther)
+		retry("missing_key")
 		return
 	}
 
@@ -79,10 +91,6 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if wait, ok := h.limiter.Allow(limitIP); !ok {
 		slog.Warn("login failed", "reason", "rate_limited", "client_ip", clientIP, "client_ip_verified", ipVerified)
 		h.metrics.LoginFailure("rate_limited")
-		redirectURL := r.FormValue("redirect")
-		if !isValidRedirect(redirectURL) {
-			redirectURL = ""
-		}
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		w.WriteHeader(http.StatusTooManyRequests)
 		if err := pages.LoginPage("rate_limited", redirectURL).Render(r.Context(), w); err != nil {
@@ -94,8 +102,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	// Validate the API token with constant-time comparison
 	if !constantTimeEqual(apiKey, h.apiToken) {
 		slog.Info("login failed", "reason", "invalid_key", "client_ip", clientIP, "client_ip_verified", ipVerified)
-		h.metrics.LoginFailure("invalid_key")
-		http.Redirect(w, r, "/login?error=invalid_key", http.StatusSeeOther)
+		retry("invalid_key")
 		return
 	}
 	h.limiter.Succeed(limitIP)
@@ -109,8 +116,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, cookie)
 
 	// Redirect to the original URL if provided, otherwise home
-	redirectURL := r.FormValue("redirect")
-	if redirectURL == "" || !isValidRedirect(redirectURL) {
+	if redirectURL == "" {
 		redirectURL = "/"
 	}
 	slog.Info("login successful", "redirect_to", redirectURL)

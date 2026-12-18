@@ -32,7 +32,6 @@ func FormatRuntime(minutes int) string {
 
 // Trophy represents one friendly family movie-night award.
 type Trophy struct {
-	ID          string
 	Title       string
 	Description string
 	Icon        string
