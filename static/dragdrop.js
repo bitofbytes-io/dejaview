@@ -5,11 +5,18 @@
     // Document listeners survive partial swaps and HTMX's serialized history.
     let drag = null;
     const saving = new Set();
+    const staleGrids = new WeakSet();
+    let refreshPending = false;
 
     document.addEventListener('dragstart', function(e) {
         const item = e.target.closest('.draggable-item');
         const grid = item?.closest('.sortable-grid');
         if (!grid) return;
+        if (staleGrids.has(grid)) {
+            e.preventDefault();
+            requestRefresh();
+            return;
+        }
         if (saving.has(grid.dataset.group)) {
             e.preventDefault();
             return;
@@ -36,60 +43,80 @@
     document.addEventListener('drop', function(e) {
         if (!drag || !drag.grid.contains(e.target)) return;
         e.preventDefault();
-        const { grid, item, next } = drag;
+        const move = drag;
         drag = null;
-        item.classList.remove('dragging');
-        if (item.nextElementSibling !== next) saveOrder(grid, grid.dataset.group);
+        move.item.classList.remove('dragging');
+        if (move.item.nextElementSibling !== move.next) saveOrder(move);
     });
 
-    function cancelDrag() {
-        if (!drag) return;
-        const { grid, item, next } = drag;
-        drag = null;
-        item.classList.remove('dragging');
+    function restoreOrder({ grid, item, next }) {
         if (item.parentElement === grid && (!next || next.parentElement === grid)) {
             grid.insertBefore(item, next);
         }
     }
 
-    document.addEventListener('dragend', cancelDrag);
-    document.addEventListener('htmx:beforeHistorySave', cancelDrag);
-
-    function saveOrder(grid, groupNum) {
-        saving.add(groupNum);
-        const items = grid.querySelectorAll('.draggable-item');
-        const entryIds = Array.from(items).map(item => item.dataset.entryId);
-
-        fetch('/api/groups/' + groupNum + '/reorder', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ entry_ids: entryIds })
-        })
-        .then(response => {
-            if (!response.ok) {
-                // 409: the group changed since the page loaded.
-                orderNotSaved(response.status === 409
-                    ? 'This group changed, so here is the latest order'
-                    : 'Failed to save order');
-                return;
-            }
-            showToast('Order updated!', 'success');
-        })
-        .catch(error => {
-            console.error('Error saving order:', error);
-            orderNotSaved('Failed to save order');
-        })
-        .finally(() => saving.delete(groupNum));
+    function cancelDrag() {
+        if (!drag) return;
+        drag.item.classList.remove('dragging');
+        restoreOrder(drag);
+        drag = null;
     }
 
-    // orderNotSaved reports the failure and reloads the groups, so the page
-    // does not keep showing an order the server did not save.
-    function orderNotSaved(message) {
-        showToast(message, 'error');
+    document.addEventListener('dragend', cancelDrag);
+    document.addEventListener('htmx:beforeCleanupElement', function(e) {
+        if (drag && e.target === drag.grid) cancelDrag();
+    });
+
+    async function saveOrder(move) {
+        const { grid } = move;
+        const group = grid.dataset.group;
+        saving.add(group);
+        const items = grid.querySelectorAll('.draggable-item');
+        const entryIds = Array.from(items, item => item.dataset.entryId);
+        let response;
+        try {
+            response = await fetch('/api/groups/' + group + '/reorder', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ entry_ids: entryIds })
+            });
+        } catch (error) {
+            console.error('Error saving order:', error);
+        } finally {
+            saving.delete(group);
+        }
+        if (!grid.isConnected) {
+            // Back may be rendering a dashboard read before this write finished.
+            requestRefresh();
+            return;
+        }
+        if (response?.ok) {
+            showToast('Order updated!', 'success');
+            return;
+        }
+        restoreOrder(move);
+        showToast(response?.status === 409
+            ? 'This group changed, so here is the latest order'
+            : 'Failed to save order', 'error');
+        requestRefresh();
+    }
+
+    function requestRefresh() {
+        refreshPending = true;
+        refreshIfVisible();
+    }
+
+    // Keep stale grids read-only until HTMX replaces them with the saved order.
+    function refreshIfVisible() {
+        if (!refreshPending || !document.getElementById('dashboard-content')) return;
+        refreshPending = false;
+        cancelDrag();
+        document.querySelectorAll('.sortable-grid').forEach(grid => staleGrids.add(grid));
         document.body.dispatchEvent(new CustomEvent('refreshGroups'));
     }
+
+    document.addEventListener('htmx:historyRestore', refreshIfVisible);
+    document.addEventListener('htmx:afterSwap', refreshIfVisible);
 
     function showToast(message, type) {
         document.body.dispatchEvent(new CustomEvent('showToast', {

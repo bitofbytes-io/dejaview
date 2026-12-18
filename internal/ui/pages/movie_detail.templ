@@ -181,6 +181,8 @@ templ pickerSync() {
 		(function () {
 			const select = document.getElementById('picked-by');
 			const endpoint = select.getAttribute('hx-put');
+			// A successful PUT may land between a history GET and mounting its select.
+			const stale = window.__stalePickers ??= new Set();
 			let saved = select.value;
 			let revision = 0;
 			let queued = false;
@@ -207,6 +209,7 @@ templ pickerSync() {
 				}
 				// A later visit may have saved another choice. Ask its picker to
 				// read the current value instead of replaying this old response.
+				stale.add(endpoint);
 				const current = document.getElementById('picked-by');
 				if (current?.getAttribute('hx-put') === endpoint) {
 					current.dispatchEvent(new Event('refreshPicker'));
@@ -227,6 +230,8 @@ templ pickerSync() {
 				}
 			});
 
+			if (stale.has(endpoint)) select.dispatchEvent(new Event('refreshPicker'));
+
 			function showError(message) {
 				document.body.dispatchEvent(new CustomEvent('showToast', { detail: { message, type: 'error' } }));
 			}
@@ -234,7 +239,11 @@ templ pickerSync() {
 			function confirmPicker(value) {
 				revision++;
 				const option = Array.from(select.options).find(o => o.value === value);
-				if (!option) return;
+				if (!option) {
+					showError('Reload to see the latest picker');
+					return;
+				}
+				stale.delete(endpoint);
 				saved = value;
 				if (!queued && !saving) select.value = value;
 				const line = document.getElementById('detail-picker');

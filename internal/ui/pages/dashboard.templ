@@ -200,7 +200,13 @@ templ GroupSection(data DashboardData, group GroupData, shown []*model.Entry) {
 			</span>
 		</div>
 
-		<div class={ "poster-grid", templ.KV("sortable-grid", sortable) } data-group={ strconv.Itoa(group.Number) }>
+		<div
+			class={ "poster-grid", templ.KV("sortable-grid", sortable) }
+			data-group={ strconv.Itoa(group.Number) }
+			if sortable {
+				hx-history="false"
+			}
+		>
 			for _, entry := range shown {
 				@components.PosterCard(entry, data.Persons, sortable)
 			}
