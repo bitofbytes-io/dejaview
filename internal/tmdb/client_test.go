@@ -7,13 +7,13 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/drywaters/dejaview/internal/metrics"
+	"github.com/drywaters/dejaview/test-support/metrictest"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -321,9 +321,7 @@ func TestLookupMetrics(t *testing.T) {
 				calls := 0
 				client.httpClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 					calls++
-					if got := lookupMetricSamples(t, m); len(got) != 0 {
-						t.Fatalf("counter advanced before API result: %v", got)
-					}
+					metrictest.AssertCounters(t, m.Handler(), "dejaview_tmdb_lookups_total", nil)
 					if req.Header.Get("Authorization") != "Bearer fake-private-token" {
 						t.Fatal("Bearer header changed")
 					}
@@ -339,31 +337,11 @@ func TestLookupMetrics(t *testing.T) {
 				if calls != 1 {
 					t.Fatalf("calls=%d", calls)
 				}
-				samples := lookupMetricSamples(t, m)
-				expected := fmt.Sprintf(`dejaview_tmdb_lookups_total{operation="%s",result="%s"} 1`, op.name, tc.want)
-				if len(samples) != 1 || samples[0] != expected {
-					t.Fatalf("samples=%v, want %s", samples, expected)
-				}
+				labels := fmt.Sprintf(`{operation="%s",result="%s"}`, op.name, tc.want)
+				metrictest.AssertCounters(t, m.Handler(), "dejaview_tmdb_lookups_total", map[string]float64{labels: 1})
 			})
 		}
 	}
-}
-
-// lookupMetricSamples reads only TMDB counter samples from the private handler.
-func lookupMetricSamples(t *testing.T, m *metrics.Metrics) []string {
-	t.Helper()
-	rec := httptest.NewRecorder()
-	m.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("scrape status %d", rec.Code)
-	}
-	var samples []string
-	for _, line := range strings.Split(rec.Body.String(), "\n") {
-		if strings.HasPrefix(line, "dejaview_tmdb_lookups_total{") {
-			samples = append(samples, line)
-		}
-	}
-	return samples
 }
 
 // TestBlankSearchDoesNotRecordLookup keeps skipped HTTP calls out of the counter.
@@ -377,9 +355,7 @@ func TestBlankSearchDoesNotRecordLookup(t *testing.T) {
 			t.Fatalf("result=%v err=%v", result, err)
 		}
 	}
-	if samples := lookupMetricSamples(t, m); len(samples) != 0 {
-		t.Fatalf("blank search counter: %v", samples)
-	}
+	metrictest.AssertCounters(t, m.Handler(), "dejaview_tmdb_lookups_total", nil)
 	var absent *Client
 	if absent.WithMetrics(m) != nil {
 		t.Fatal("nil client became non-nil")

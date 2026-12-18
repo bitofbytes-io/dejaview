@@ -13,7 +13,7 @@ import (
 // TestCrossSitePostsAreRejected checks that browser POSTs from another site
 // get 403 before login handling, while same-origin and non-browser POSTs pass.
 func TestCrossSitePostsAreRejected(t *testing.T) {
-	router := New(&config.Config{APIToken: "api-token"}, nil, nil, nil, nil, nil, nil, nil, nil).Router()
+	router := NewRouter(&config.Config{APIToken: "api-token"}, Dependencies{})
 	for _, tc := range []struct {
 		name    string
 		headers map[string]string

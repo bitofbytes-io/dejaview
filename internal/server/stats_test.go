@@ -16,7 +16,7 @@ import (
 func TestStatsPageFamilyTotals(t *testing.T) {
 	ctx, pool := testdb.Open(t)
 	cfg := &config.Config{APIToken: "test-token"}
-	router := New(cfg, pool, nil, nil, nil, nil, repository.NewStatsRepository(pool), nil, nil).Router()
+	router := NewRouter(cfg, Dependencies{DB: pool, Stats: repository.NewStatsRepository(pool)})
 	cookie, err := session.NewManager(cfg.APIToken, time.Hour, false, 0).NewCookie()
 	if err != nil {
 		t.Fatal(err)

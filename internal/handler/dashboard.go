@@ -10,7 +10,6 @@ import (
 	"github.com/a-h/templ"
 	"github.com/drywaters/dejaview/internal/middleware"
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/repository"
 	"github.com/drywaters/dejaview/internal/ui/pages"
 )
 
@@ -34,7 +33,7 @@ type dashboardEntryRepository interface {
 }
 
 // NewDashboardHandler creates a new DashboardHandler
-func NewDashboardHandler(entryRepo *repository.EntryRepository, personRepo *repository.PersonRepository, secureCookies bool) *DashboardHandler {
+func NewDashboardHandler(entryRepo dashboardEntryRepository, personRepo personRepository, secureCookies bool) *DashboardHandler {
 	return &DashboardHandler{
 		entryRepo:     entryRepo,
 		personRepo:    personRepo,

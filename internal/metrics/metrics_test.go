@@ -2,35 +2,22 @@ package metrics
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/drywaters/dejaview/internal/middleware"
+	"github.com/drywaters/dejaview/test-support/metrictest"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-func scrape(t *testing.T, m *Metrics) string {
-	t.Helper()
-	recorder := httptest.NewRecorder()
-	m.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("GET /metrics: status %d", recorder.Code)
-	}
-	body, err := io.ReadAll(recorder.Body)
-	if err != nil {
-		t.Fatalf("read body: %v", err)
-	}
-	return string(body)
-}
-
 func TestMiddlewareLabelsByRoutePattern(t *testing.T) {
 	m := New()
 	r := chi.NewRouter()
-	r.Use(m.Middleware)
+	r.Use(middleware.Logger(m.RecordRequest))
 	ok := func(w http.ResponseWriter, r *http.Request) {}
 	r.Get("/health", ok)
 	r.Get("/ready", ok)
@@ -58,7 +45,7 @@ func TestMiddlewareLabelsByRoutePattern(t *testing.T) {
 	}
 	m.LoginFailure("invalid_key")
 
-	body := scrape(t, m)
+	body := metrictest.Scrape(t, m.Handler())
 	for _, want := range []string{
 		`http_requests_total{method="GET",route="/movies/{id}",status="200"} 2`,
 		`http_requests_total{method="PUT",route="/api/entries/{id}",status="401"} 1`,
@@ -106,7 +93,7 @@ func TestNilMetricsIsNoop(t *testing.T) {
 		w.WriteHeader(http.StatusTeapot)
 	})
 	recorder := httptest.NewRecorder()
-	m.Middleware(next).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	middleware.Logger(m.RecordRequest)(next).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
 	if recorder.Code != http.StatusTeapot {
 		t.Fatalf("status %d, want %d", recorder.Code, http.StatusTeapot)
 	}
@@ -124,7 +111,7 @@ func TestPgxPoolCollector(t *testing.T) {
 	if err := m.Register(NewPgxPoolCollector(pool)); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	body := scrape(t, m)
+	body := metrictest.Scrape(t, m.Handler())
 	for _, want := range []string{
 		"pgxpool_max_conns 7",
 		"pgxpool_acquired_conns 0",
@@ -163,7 +150,7 @@ func TestDomainCountersBoundLabelsAndUsePrivateRegistry(t *testing.T) {
 	m.TMDBLookup("movie", "not_found")
 	m.TMDBLookup("movie", "private-error")
 	m.TMDBLookup("private-query", "success")
-	body := scrape(t, m)
+	body := metrictest.Scrape(t, m.Handler())
 	for _, want := range []string{
 		`dejaview_entries_added_total{result="success"} 1`,
 		`dejaview_entries_added_total{result="failure"} 2`,
@@ -184,7 +171,7 @@ func TestDomainCountersBoundLabelsAndUsePrivateRegistry(t *testing.T) {
 		t.Fatal("unbounded label leaked")
 	}
 	// Another Metrics instance and the default registry must not share counters.
-	if strings.Contains(scrape(t, New()), "dejaview_entries_added_total") {
+	if strings.Contains(metrictest.Scrape(t, New().Handler()), "dejaview_entries_added_total") {
 		t.Fatal("registry shared between instances")
 	}
 	families, err := prometheus.DefaultGatherer.Gather()

@@ -16,6 +16,7 @@ import (
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/repository"
 	"github.com/drywaters/dejaview/internal/tmdb"
+	"github.com/drywaters/dejaview/test-support/metrictest"
 	"github.com/google/uuid"
 )
 
@@ -299,7 +300,9 @@ func TestEntryCreationMetrics(t *testing.T) {
 			}
 			entries := &stubMovieEntryRepo{
 				stateErr: tc.stateErr, checkErr: tc.checkErr, createErr: tc.entryErr,
-				beforeCreate: func() { assertDomainMetrics(t, m, "dejaview_entries_added_total", map[string]float64{}) },
+				beforeCreate: func() {
+					metrictest.AssertCounters(t, m.Handler(), "dejaview_entries_added_total", map[string]float64{})
+				},
 			}
 			client := &stubTMDBClient{details: tc.details, err: tc.tmdbErr}
 			h := &MovieHandler{movieRepo: movies, entryRepo: entries, tmdbClient: client, metrics: m}
@@ -317,9 +320,9 @@ func TestEntryCreationMetrics(t *testing.T) {
 			} else if len(entries.created) != 0 {
 				t.Fatal("unexpected entry creation attempt")
 			}
-			assertDomainMetrics(t, m, "dejaview_entries_added_total", want)
+			metrictest.AssertCounters(t, m.Handler(), "dejaview_entries_added_total", want)
 			// Only the real TMDB client counts its own HTTP requests, never the handler.
-			assertDomainMetrics(t, m, "dejaview_tmdb_lookups_total", map[string]float64{})
+			metrictest.AssertCounters(t, m.Handler(), "dejaview_tmdb_lookups_total", map[string]float64{})
 		})
 	}
 }

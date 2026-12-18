@@ -24,56 +24,29 @@ const (
 	loginFailureWindow    = 15 * time.Minute
 )
 
-// Server represents the HTTP server
-type Server struct {
-	cfg        *config.Config
-	db         handler.Pinger
-	movieRepo  *repository.MovieRepository
-	entryRepo  *repository.EntryRepository
-	personRepo *repository.PersonRepository
-	ratingRepo *repository.RatingRepository
-	statsRepo  *repository.StatsRepository
-	tmdbClient *tmdb.Client
-	metrics    *metrics.Metrics
+// Dependencies names the services used by the public router. Metrics may be nil.
+type Dependencies struct {
+	DB      handler.Pinger
+	Movies  *repository.MovieRepository
+	Entries *repository.EntryRepository
+	People  *repository.PersonRepository
+	Ratings *repository.RatingRepository
+	Stats   *repository.StatsRepository
+	TMDB    *tmdb.Client
+	Metrics *metrics.Metrics
 }
 
-// New creates a new Server. m may be nil, which records no metrics.
-func New(
-	cfg *config.Config,
-	db handler.Pinger,
-	movieRepo *repository.MovieRepository,
-	entryRepo *repository.EntryRepository,
-	personRepo *repository.PersonRepository,
-	ratingRepo *repository.RatingRepository,
-	statsRepo *repository.StatsRepository,
-	tmdbClient *tmdb.Client,
-	m *metrics.Metrics,
-) *Server {
-	return &Server{
-		cfg:        cfg,
-		db:         db,
-		movieRepo:  movieRepo,
-		entryRepo:  entryRepo,
-		personRepo: personRepo,
-		ratingRepo: ratingRepo,
-		statsRepo:  statsRepo,
-		tmdbClient: tmdbClient.WithMetrics(m),
-		metrics:    m,
-	}
-}
-
-// Router returns the configured chi router
-func (s *Server) Router() http.Handler {
+// NewRouter builds the public HTTP routes and their shared middleware.
+func NewRouter(cfg *config.Config, deps Dependencies) *chi.Mux {
 	r := chi.NewRouter()
 
 	// Middleware
-	r.Use(middleware.SecurityHeaders(s.cfg.SecureCookies))
+	r.Use(middleware.SecurityHeaders(cfg.SecureCookies))
 	r.Use(chimw.RequestID)
-	r.Use(middleware.RealIP(s.cfg.TrustedProxies))
+	r.Use(middleware.RealIP(cfg.TrustedProxies))
 	// Outside Recoverer so panics count as 500s. /metrics is served only on
 	// the internal metrics listener, never on this router.
-	r.Use(s.metrics.Middleware)
-	r.Use(middleware.Logger)
+	r.Use(middleware.Logger(deps.Metrics.RecordRequest))
 	r.Use(chimw.Recoverer)
 	r.Use(http.NewCrossOriginProtection().Handler)
 
@@ -96,14 +69,14 @@ func (s *Server) Router() http.Handler {
 	}
 
 	// Health checks: /health is liveness, /ready also pings the database
-	healthHandler := handler.NewHealthHandler(s.db)
+	healthHandler := handler.NewHealthHandler(deps.DB)
 	r.Get("/health", healthHandler.Health)
 	r.Get("/ready", healthHandler.Ready)
 
 	// Auth handlers
-	sessionManager := session.NewManager(s.cfg.APIToken, 90*24*time.Hour, s.cfg.SecureCookies, s.cfg.SessionEpoch)
+	sessionManager := session.NewManager(cfg.APIToken, 90*24*time.Hour, cfg.SecureCookies, cfg.SessionEpoch)
 	loginLimiter := auth.NewLoginLimiter(maxLoginFailuresPerIP, maxLoginFailures, loginFailureWindow)
-	authHandler := handler.NewAuthHandler(s.cfg.APIToken, sessionManager, loginLimiter, s.metrics)
+	authHandler := handler.NewAuthHandler(cfg.APIToken, sessionManager, loginLimiter, deps.Metrics)
 	r.Get("/login", authHandler.LoginPage)
 	r.Post("/login", authHandler.Login)
 	r.Post("/logout", authHandler.Logout)
@@ -113,23 +86,23 @@ func (s *Server) Router() http.Handler {
 		r.Use(middleware.Auth(sessionManager))
 
 		// Dashboard
-		dashboardHandler := handler.NewDashboardHandler(s.entryRepo, s.personRepo, s.cfg.SecureCookies)
+		dashboardHandler := handler.NewDashboardHandler(deps.Entries, deps.People, cfg.SecureCookies)
 		r.Get("/", dashboardHandler.DashboardPage)
 		r.Get("/dashboard-content", dashboardHandler.DashboardContent)
 
 		// Stats
-		statsHandler := handler.NewStatsHandler(s.statsRepo)
+		statsHandler := handler.NewStatsHandler(deps.Stats)
 		r.Get("/stats", statsHandler.StatsPage)
 
 		// People
-		peopleHandler := handler.NewPeopleHandler(s.personRepo)
+		peopleHandler := handler.NewPeopleHandler(deps.People)
 		r.Get("/people", peopleHandler.PeoplePage)
 		r.Post("/people", peopleHandler.Create)
 		r.Post("/people/{id}", peopleHandler.Update)
 		r.Post("/people/{id}/delete", peopleHandler.Delete)
 
 		// Movie detail page
-		movieHandler := handler.NewMovieHandler(s.movieRepo, s.entryRepo, s.personRepo, s.tmdbClient, s.metrics)
+		movieHandler := handler.NewMovieHandler(deps.Movies, deps.Entries, deps.People, deps.TMDB.WithMetrics(deps.Metrics), deps.Metrics)
 		r.Get("/movies/{id}", movieHandler.MovieDetailPage)
 
 		// TMDB API endpoints
@@ -137,7 +110,7 @@ func (s *Server) Router() http.Handler {
 		r.Post("/api/tmdb/add", movieHandler.AddFromTMDB)
 
 		// Entry API endpoints
-		entryHandler := handler.NewEntryHandler(s.entryRepo, s.personRepo)
+		entryHandler := handler.NewEntryHandler(deps.Entries)
 		r.Put("/api/entries/{id}", entryHandler.Update)
 		r.Delete("/api/entries/{id}", entryHandler.Delete)
 
@@ -145,7 +118,7 @@ func (s *Server) Router() http.Handler {
 		r.Post("/api/groups/{num}/reorder", entryHandler.Reorder)
 
 		// Rating API endpoints
-		ratingHandler := handler.NewRatingHandler(s.ratingRepo, s.entryRepo, s.personRepo, s.metrics)
+		ratingHandler := handler.NewRatingHandler(deps.Ratings, deps.Entries, deps.People, deps.Metrics)
 		r.Put("/api/entries/{id}/ratings", ratingHandler.SaveRatings)
 	})
 

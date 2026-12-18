@@ -42,7 +42,7 @@ type personRepository interface {
 }
 
 // NewRatingHandler creates a new RatingHandler
-func NewRatingHandler(ratingRepo *repository.RatingRepository, entryRepo *repository.EntryRepository, personRepo *repository.PersonRepository, m *metrics.Metrics) *RatingHandler {
+func NewRatingHandler(ratingRepo ratingRepository, entryRepo entryRepository, personRepo personRepository, m *metrics.Metrics) *RatingHandler {
 	return &RatingHandler{
 		metrics:    m,
 		ratingRepo: ratingRepo,

@@ -13,6 +13,7 @@ import (
 	"github.com/drywaters/dejaview/internal/metrics"
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/repository"
+	"github.com/drywaters/dejaview/test-support/metrictest"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -207,7 +208,7 @@ func TestRatingBatchMetrics(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := metrics.New()
 			ratings := &stubRatingRepo{err: tc.saveErr, beforeSave: func() {
-				assertDomainMetrics(t, m, "dejaview_ratings_saved_total", none)
+				metrictest.AssertCounters(t, m.Handler(), "dejaview_ratings_saved_total", none)
 			}}
 			entries := &stubEntryRepo{err: tc.errorAfterCommit}
 			if tc.errorAfterCommit == nil {
@@ -224,7 +225,7 @@ func TestRatingBatchMetrics(t *testing.T) {
 			if !reflect.DeepEqual(ratings.batches, tc.wantBatches) {
 				t.Errorf("submitted batches %v, want %v", ratings.batches, tc.wantBatches)
 			}
-			assertDomainMetrics(t, m, "dejaview_ratings_saved_total", tc.wantMetrics)
+			metrictest.AssertCounters(t, m.Handler(), "dejaview_ratings_saved_total", tc.wantMetrics)
 		})
 	}
 }

@@ -17,8 +17,7 @@ import (
 
 // EntryHandler handles entry-related requests
 type EntryHandler struct {
-	entryRepo  entryStore
-	personRepo *repository.PersonRepository
+	entryRepo entryStore
 }
 
 type entryStore interface {
@@ -28,11 +27,8 @@ type entryStore interface {
 }
 
 // NewEntryHandler creates a new EntryHandler
-func NewEntryHandler(entryRepo *repository.EntryRepository, personRepo *repository.PersonRepository) *EntryHandler {
-	return &EntryHandler{
-		entryRepo:  entryRepo,
-		personRepo: personRepo,
-	}
+func NewEntryHandler(entryRepo entryStore) *EntryHandler {
+	return &EntryHandler{entryRepo: entryRepo}
 }
 
 func parseGroupVersion(value string) (*int64, error) {

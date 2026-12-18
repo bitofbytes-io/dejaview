@@ -72,17 +72,6 @@ func run() error {
 	}
 	slog.Info("connected to database")
 
-	// Initialize repositories
-	movieRepo := repository.NewMovieRepository(pool)
-	entryRepo := repository.NewEntryRepository(pool)
-	personRepo := repository.NewPersonRepository(pool)
-	ratingRepo := repository.NewRatingRepository(pool)
-	statsRepo := repository.NewStatsRepository(pool)
-
-	// Initialize TMDB client
-	tmdbClient := tmdb.NewClient(cfg.TMDBReadAccessToken)
-	slog.Info("TMDB client initialized")
-
 	assetsVersion, err := assets.Version(
 		filepath.Join("static", "styles.css"),
 		filepath.Join("static", "dragdrop.js"),
@@ -101,13 +90,21 @@ func run() error {
 		return fmt.Errorf("failed to register pool metrics: %w", err)
 	}
 
-	// Create server
-	srv := server.New(cfg, pool, movieRepo, entryRepo, personRepo, ratingRepo, statsRepo, tmdbClient, appMetrics)
+	router := server.NewRouter(cfg, server.Dependencies{
+		DB:      pool,
+		Movies:  repository.NewMovieRepository(pool),
+		Entries: repository.NewEntryRepository(pool),
+		People:  repository.NewPersonRepository(pool),
+		Ratings: repository.NewRatingRepository(pool),
+		Stats:   repository.NewStatsRepository(pool),
+		TMDB:    tmdb.NewClient(cfg.TMDBReadAccessToken),
+		Metrics: appMetrics,
+	})
 
 	// Start HTTP server
 	httpServer := &http.Server{
 		Addr:         ":" + cfg.Port,
-		Handler:      srv.Router(),
+		Handler:      router,
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
 		IdleTimeout:  60 * time.Second,

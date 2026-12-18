@@ -2,14 +2,10 @@ package server
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,11 +14,12 @@ import (
 	"github.com/drywaters/dejaview/internal/handler"
 	"github.com/drywaters/dejaview/internal/metrics"
 	"github.com/drywaters/dejaview/internal/session"
+	"github.com/drywaters/dejaview/test-support/metrictest"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestProtectedRoutesRequireLogin(t *testing.T) {
-	router := New(&config.Config{APIToken: "api-token"}, nil, nil, nil, nil, nil, nil, nil, nil).Router()
+	router := NewRouter(&config.Config{APIToken: "api-token"}, Dependencies{})
 	id := "0b0a8f5e-2d86-4a46-8f0c-5e0d3f2f6f11"
 	for _, tc := range []struct {
 		method, path string
@@ -44,6 +41,8 @@ func TestProtectedRoutesRequireLogin(t *testing.T) {
 	}
 }
 
+func panicForTest(http.ResponseWriter, *http.Request) { panic("test recovery") }
+
 // TestRouterRecordsMetrics sends requests through the real router and checks
 // the metrics listener's handler sees route patterns and login failures, and
 // that the public router does not serve /metrics.
@@ -53,7 +52,8 @@ func TestRouterRecordsMetrics(t *testing.T) {
 	m.RatingsSaved("success", 2)
 	m.TMDBLookup("movie", "not_found")
 	db := pingerFunc(func(context.Context) error { return nil })
-	router := New(&config.Config{APIToken: "api-token"}, db, nil, nil, nil, nil, nil, nil, m).Router()
+	router := NewRouter(&config.Config{APIToken: "api-token"}, Dependencies{DB: db, Metrics: m})
+	router.Get("/panic/{id}", panicForTest)
 
 	id := "0b0a8f5e-2d86-4a46-8f0c-5e0d3f2f6f11"
 	login := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(url.Values{"api_key": {"wrong"}}.Encode()))
@@ -65,9 +65,7 @@ func TestRouterRecordsMetrics(t *testing.T) {
 		req  *http.Request
 		want int
 	}{
-		// Movie pages are public; the nil repository panics, which Recoverer
-		// turns into a 500 that the metrics middleware still records.
-		{httptest.NewRequest(http.MethodGet, "/movies/"+id, nil), http.StatusInternalServerError},
+		{httptest.NewRequest(http.MethodGet, "/panic/"+id, nil), http.StatusInternalServerError},
 		{updatePerson, http.StatusUnauthorized},
 		{httptest.NewRequest(http.MethodGet, "/metrics", nil), http.StatusNotFound},
 		{httptest.NewRequest(http.MethodGet, "/no-such-page", nil), http.StatusNotFound},
@@ -81,11 +79,9 @@ func TestRouterRecordsMetrics(t *testing.T) {
 		}
 	}
 
-	recorder := httptest.NewRecorder()
-	m.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	body := recorder.Body.String()
+	body := metrictest.Scrape(t, m.Handler())
 	for _, want := range []string{
-		`http_requests_total{method="GET",route="/movies/{id}",status="500"} 1`,
+		`http_requests_total{method="GET",route="/panic/{id}",status="500"} 1`,
 		`http_requests_total{method="POST",route="/people/{id}",status="401"} 1`,
 		`http_requests_total{method="POST",route="/login",status="303"} 1`,
 		`http_requests_total{method="GET",route="unmatched",status="404"} 1`,
@@ -133,7 +129,7 @@ func TestHealthRoutesSkipLogin(t *testing.T) {
 		{"ready with closed pool", "/ready", closed, http.StatusServiceUnavailable, "application/json", degraded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			router := New(&config.Config{APIToken: "api-token"}, tc.db, nil, nil, nil, nil, nil, nil, nil).Router()
+			router := NewRouter(&config.Config{APIToken: "api-token"}, Dependencies{DB: tc.db})
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
 			if rec.Code != tc.status || rec.Body.String() != tc.body {
@@ -146,14 +142,13 @@ func TestHealthRoutesSkipLogin(t *testing.T) {
 	}
 }
 
-// TestPreviousReleaseSessionStaysValid sends a cookie built exactly as the
-// release before session epochs did through the real router: it still signs
-// in at the default epoch 0, and raising SESSION_EPOCH ends it.
-func TestPreviousReleaseSessionStaysValid(t *testing.T) {
-	payload := strconv.FormatInt(time.Now().Add(24*time.Hour).Unix(), 10) + "." + base64.RawURLEncoding.EncodeToString(make([]byte, session.NonceSize))
-	mac := hmac.New(sha256.New, []byte("api-token"))
-	mac.Write([]byte(payload))
-	cookie := &http.Cookie{Name: session.CookieName, Value: payload + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))}
+// The session package covers the old signature format. Here we verify that
+// the router applies the configured epoch to a real session.
+func TestRouterAppliesSessionEpoch(t *testing.T) {
+	cookie, err := session.NewManager("api-token", time.Hour, false, 0).NewCookie()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, tc := range []struct {
 		epoch int64
@@ -163,7 +158,7 @@ func TestPreviousReleaseSessionStaysValid(t *testing.T) {
 		{0, http.StatusBadRequest},
 		{1, http.StatusUnauthorized},
 	} {
-		router := New(&config.Config{APIToken: "api-token", SessionEpoch: tc.epoch}, nil, nil, nil, nil, nil, nil, nil, nil).Router()
+		router := NewRouter(&config.Config{APIToken: "api-token", SessionEpoch: tc.epoch}, Dependencies{})
 		req := httptest.NewRequest(http.MethodDelete, "/api/entries/not-a-uuid", nil)
 		req.Header.Set("Origin", "http://example.com")
 		req.AddCookie(cookie)

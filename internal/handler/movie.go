@@ -36,7 +36,7 @@ type movieRepository interface {
 }
 
 type movieEntryRepository interface {
-	GetByID(ctx context.Context, id uuid.UUID) (*model.Entry, error)
+	entryRepository
 	CheckGroup(ctx context.Context, group int) error
 	GroupState(ctx context.Context) (model.EntryGroupState, error)
 	Create(ctx context.Context, input model.CreateEntryInput) (*model.Entry, error)
@@ -48,7 +48,7 @@ type tmdbClient interface {
 }
 
 // NewMovieHandler creates a new MovieHandler
-func NewMovieHandler(movieRepo *repository.MovieRepository, entryRepo *repository.EntryRepository, personRepo *repository.PersonRepository, tmdbClient *tmdb.Client, m *metrics.Metrics) *MovieHandler {
+func NewMovieHandler(movieRepo movieRepository, entryRepo movieEntryRepository, personRepo personRepository, tmdbClient tmdbClient, m *metrics.Metrics) *MovieHandler {
 	return &MovieHandler{
 		metrics:    m,
 		movieRepo:  movieRepo,
