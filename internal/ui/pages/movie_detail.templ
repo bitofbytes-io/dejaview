@@ -126,6 +126,7 @@ templ movieGroupCard(entry *model.Entry, persons []*model.Person, isAuthenticate
 				name="picked_by_person_id"
 				hx-put={ "/api/entries/" + entry.ID.String() }
 				hx-trigger="change"
+				hx-history="false"
 				hx-swap="none"
 				class="input-field"
 			>
@@ -173,13 +174,13 @@ templ RatingsCard(entry *model.Entry, persons []*model.Person, isAuthenticated b
 }
 
 // pickerSync keeps the "Picked by" line under the title in step with the
-// picker select once a change has saved (the request swaps nothing).
+// picker select once a change has saved. The editable page opts out of
+// HTMX history snapshots because a save may finish after navigation.
 templ pickerSync() {
 	<script>
 		(function () {
 			const select = document.getElementById('picked-by');
-			const line = document.getElementById('detail-picker');
-			let saved = select.value;
+			const endpoint = select.getAttribute('hx-put');
 			// HTMX reads the queued value only once htmx:afterRequest returns.
 			// Capture changes before HTMX handles them, even on a return to the same option.
 			let queuedChange = false;
@@ -187,20 +188,30 @@ templ pickerSync() {
 			select.addEventListener('htmx:beforeRequest', () => { queuedChange = false; });
 			select.addEventListener('htmx:afterRequest', function (evt) {
 				if (!evt.detail.successful) {
-					if (!queuedChange) select.value = saved;
+					if (!select.isConnected) return;
+					if (!queuedChange) {
+						const saved = Array.from(select.options).find(o => o.defaultSelected);
+						select.value = saved?.value || '';
+					}
 					document.body.dispatchEvent(new CustomEvent('showToast', {
 						detail: { message: 'Failed to save picker', type: 'error' }
 					}));
 					return;
 				}
-				saved = evt.detail.requestConfig.parameters.picked_by_person_id;
-				const option = Array.from(select.options).find(o => o.value === saved);
-				const pending = select.value;
-				for (const item of select.options) item.defaultSelected = item === option;
-				select.value = pending;
+				// Back may already have opened this movie again while the PUT was pending.
+				const current = document.getElementById('picked-by');
+				if (current?.getAttribute('hx-put') !== endpoint) return;
+				const saved = evt.detail.requestConfig.parameters.picked_by_person_id;
+				const option = Array.from(current.options).find(o => o.value === saved);
+				if (!option) return;
+				const pending = current === select ? queuedChange : current.classList.contains('htmx-request');
+				const value = pending ? current.value : saved;
+				for (const item of current.options) item.defaultSelected = item === option;
+				current.value = value;
+				const line = document.getElementById('detail-picker');
 				const badge = line.querySelector('.picker-badge');
 				const name = line.querySelector('.detail-picker-name');
-				if (!option || !option.value) {
+				if (!option.value) {
 					line.hidden = true;
 					return;
 				}
