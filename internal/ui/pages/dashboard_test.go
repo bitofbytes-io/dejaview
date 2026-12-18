@@ -27,18 +27,20 @@ func TestDashboardControls(t *testing.T) {
 	addMovie := []string{"Add movie", `id="movie-search"`, `id="add-group-select"`, "/api/tmdb/search", `id="search-results"`}
 	reorder := []string{"sortable-grid", "draggable-item", `draggable="true"`, "Drag to reorder"}
 
-	visitor := render(t, DashboardContent(groups, persons, 2, filter, false))
+	data := DashboardData{Groups: groups, Persons: persons, CurrentGroup: 2, Filter: filter}
+	visitor := render(t, DashboardContent(data))
 	assertOmits(t, visitor, addMovie...)
 	assertOmits(t, visitor, reorder...)
 	assertContains(t, visitor, "Heat", "Alien", "1 out of 8", "1 out of 9")
 
-	signedIn := render(t, DashboardContent(groups, persons, 2, filter, true))
+	data.Authenticated = true
+	signedIn := render(t, DashboardContent(data))
 	assertContains(t, signedIn, addMovie...)
 	assertContains(t, signedIn, reorder...)
 	assertOmits(t, signedIn, "disabled")
 
-	filter.Needs = ben
-	filtered := render(t, DashboardContent(groups, persons, 2, filter, true))
+	data.Filter.Needs = ben
+	filtered := render(t, DashboardContent(data))
 	assertContains(t, filtered, addMovie...)
 	assertOmits(t, filtered, reorder...)
 	assertOmits(t, filtered, "Alien", `id="group-2"`)
@@ -50,9 +52,9 @@ func TestDashboardControls(t *testing.T) {
 }
 
 func TestDashboardEmptyStateMatchesVisitor(t *testing.T) {
-	visitor := render(t, DashboardContent(nil, nil, 1, RatingFilter{}, false))
+	visitor := render(t, DashboardContent(DashboardData{CurrentGroup: 1}))
 	assertOmits(t, visitor, "Search for a movie above")
 	assertContains(t, visitor, "Check back after the next movie night.")
-	signedIn := render(t, DashboardContent(nil, nil, 1, RatingFilter{}, true))
+	signedIn := render(t, DashboardContent(DashboardData{CurrentGroup: 1, Authenticated: true}))
 	assertContains(t, signedIn, "Search for a movie above to start your collection.")
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/drywaters/dejaview/internal/middleware"
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/ui/pages"
+	"github.com/google/uuid"
 )
 
 // meCookie remembers whose unrated movies the dashboard shows, so the
@@ -43,7 +44,7 @@ func NewDashboardHandler(entryRepo dashboardEntryRepository, personRepo personRe
 
 // dashboardView is the signature shared by the full dashboard page and its
 // HTMX partial.
-type dashboardView func(groups []pages.GroupData, persons []*model.Person, currentGroup int, filter pages.RatingFilter, isAuthenticated bool) templ.Component
+type dashboardView func(pages.DashboardData) templ.Component
 
 // DashboardPage renders the main dashboard with all groups
 func (h *DashboardHandler) DashboardPage(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +56,7 @@ func (h *DashboardHandler) DashboardContent(w http.ResponseWriter, r *http.Reque
 	h.render(w, r, pages.DashboardContent)
 }
 
-// render loads every entry in one query, groups it, and renders view. The
+// render groups entries from the dashboard snapshot. The
 // current group, where new movies go by default, is the highest group
 // number, or 1 when there are no entries. ?needs=<initial> limits the groups
 // to movies that person has not rated and is remembered in meCookie; an
@@ -95,10 +96,12 @@ func (h *DashboardHandler) render(w http.ResponseWriter, r *http.Request, view d
 	}
 
 	needs := h.needsPerson(w, r, persons)
-	filter := newRatingFilter(entries, persons, needs)
-	filter.GroupState = state
-	isAuthenticated := middleware.IsAuthenticated(ctx)
-	if err := view(groups, persons, currentGroup, filter, isAuthenticated).Render(ctx, w); err != nil {
+	data := pages.DashboardData{
+		Groups: groups, Persons: persons, CurrentGroup: currentGroup, GroupState: state,
+		Filter:        newRatingFilter(entries, persons, needs),
+		Authenticated: middleware.IsAuthenticated(ctx),
+	}
+	if err := view(data).Render(ctx, w); err != nil {
 		slog.Error("failed to render dashboard", "error", err)
 	}
 }
@@ -169,13 +172,14 @@ func personByInitial(persons []*model.Person, initial string) *model.Person {
 // and keeps the people with at least one.
 func newRatingFilter(entries []*model.Entry, persons []*model.Person, needs *model.Person) pages.RatingFilter {
 	filter := pages.RatingFilter{Needs: needs}
-	for _, person := range persons {
-		count := 0
-		for _, entry := range entries {
-			if !entry.RatedBy(person.ID) {
-				count++
-			}
+	rated := make(map[uuid.UUID]int, len(persons))
+	for _, entry := range entries {
+		for _, rating := range entry.Ratings {
+			rated[rating.PersonID]++
 		}
+	}
+	for _, person := range persons {
+		count := len(entries) - rated[person.ID]
 		if count > 0 {
 			filter.Waiting = append(filter.Waiting, pages.Waiting{Person: person, Count: count})
 		}
@@ -183,7 +187,7 @@ func newRatingFilter(entries []*model.Entry, persons []*model.Person, needs *mod
 	return filter
 }
 
-// groupEntries splits entries, which ListAll returns ordered by group
+// groupEntries splits entries, which ListDashboard returns ordered by group
 // number descending, into one GroupData per group in that order.
 func groupEntries(entries []*model.Entry) []pages.GroupData {
 	var groups []pages.GroupData

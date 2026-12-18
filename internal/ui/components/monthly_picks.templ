@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/google/uuid"
 )
 
 // MonthlyPicks renders the picks over time chart: a row per month, oldest
@@ -14,9 +15,9 @@ import (
 // colour. Blocks are grouped by picker, and entries with no picker are grey.
 // A legend above the rows totals each picker over the whole period.
 templ MonthlyPicks(months []model.MonthlyPicks) {
-	if monthlyPicksTotal(months) > 0 {
+	if totals := monthlyPickerTotals(months); len(totals) > 0 {
 		<ul class="picks-legend" aria-label="Picks over the last 12 months">
-			for _, total := range monthlyPickerTotals(months) {
+			for _, total := range totals {
 				<li class={ "picks-legend-item", pickerColorClass(total.Person) }>
 					<span class="picks-unit" aria-hidden="true">{ pickerInitial(total.Person) }</span>
 					<span>{ pickerName(total.Person) } <b>{ strconv.Itoa(total.Count) }</b></span>
@@ -43,19 +44,11 @@ templ MonthlyPicks(months []model.MonthlyPicks) {
 	}
 }
 
-func monthlyPicksTotal(months []model.MonthlyPicks) int {
-	total := 0
-	for _, month := range months {
-		total += month.Total
-	}
-	return total
-}
-
 // monthlyPickerTotals sums each picker's picks over all months, ordered by
 // name with the unpicked entries last. A picker is identified by ID.
 func monthlyPickerTotals(months []model.MonthlyPicks) []model.PickerCount {
 	var totals []model.PickerCount
-	index := map[string]int{}
+	index := map[uuid.UUID]int{}
 	unpicked := 0
 	for _, month := range months {
 		for _, pick := range month.Picks {
@@ -63,7 +56,7 @@ func monthlyPickerTotals(months []model.MonthlyPicks) []model.PickerCount {
 				unpicked += pick.Count
 				continue
 			}
-			key := pick.Person.ID.String()
+			key := pick.Person.ID
 			if i, ok := index[key]; ok {
 				totals[i].Count += pick.Count
 				continue
