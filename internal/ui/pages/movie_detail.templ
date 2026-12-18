@@ -180,17 +180,20 @@ templ pickerSync() {
 			const select = document.getElementById('picked-by');
 			const line = document.getElementById('detail-picker');
 			let saved = select.value;
+			// HTMX reads the queued value only once htmx:afterRequest returns.
+			// Capture changes before HTMX handles them, even on a return to the same option.
+			let queuedChange = false;
+			select.addEventListener('change', () => { queuedChange = true; }, true);
+			select.addEventListener('htmx:beforeRequest', () => { queuedChange = false; });
 			select.addEventListener('htmx:afterRequest', function (evt) {
-				// Another selection may already be queued while this PUT finishes.
-				const submitted = evt.detail.requestConfig.parameters.picked_by_person_id;
 				if (!evt.detail.successful) {
-					if (select.value === submitted) select.value = saved;
+					if (!queuedChange) select.value = saved;
 					document.body.dispatchEvent(new CustomEvent('showToast', {
 						detail: { message: 'Failed to save picker', type: 'error' }
 					}));
 					return;
 				}
-				saved = submitted;
+				saved = evt.detail.requestConfig.parameters.picked_by_person_id;
 				const option = Array.from(select.options).find(o => o.value === saved);
 				const pending = select.value;
 				for (const item of select.options) item.defaultSelected = item === option;
