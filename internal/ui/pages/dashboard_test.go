@@ -25,28 +25,28 @@ func TestDashboardControls(t *testing.T) {
 	}
 	filter := RatingFilter{Waiting: []Waiting{{Person: ben, Count: 1}}}
 	addMovie := []string{"Add movie", `id="movie-search"`, `id="add-group-select"`, "/api/tmdb/search", `id="search-results"`}
-	reorder := []string{"sortable-grid", "draggable-item", `draggable="true"`, `draggable="false"`, `hx-history="false"`, "Drag to reorder"}
+	reorder := []string{"sortable-grid", "draggable-item", `draggable="true"`, `draggable="false"`, "Drag to reorder"}
 
 	data := DashboardData{Groups: groups, Persons: persons, CurrentGroup: 2, Filter: filter}
-	visitor := render(t, DashboardContent(data))
+	visitor := render(t, DashboardPage(data))
 	assertOmits(t, visitor, addMovie...)
 	assertOmits(t, visitor, reorder...)
 	assertContains(t, visitor, "Heat", "Alien", "1 out of 8", "1 out of 9")
 
 	data.Authenticated = true
-	signedIn := render(t, DashboardContent(data))
+	signedIn := render(t, DashboardPage(data))
 	assertContains(t, signedIn, addMovie...)
 	assertContains(t, signedIn, reorder...)
 	assertOmits(t, signedIn, "disabled")
 
 	data.Filter.Needs = ben
-	filtered := render(t, DashboardContent(data))
+	filtered := render(t, DashboardPage(data))
 	assertContains(t, filtered, addMovie...)
 	assertOmits(t, filtered, reorder...)
 	assertOmits(t, filtered, "Alien", `id="group-2"`)
 
 	for _, html := range []string{visitor, signedIn, filtered} {
-		assertContains(t, html, `href="/movies/`+entry.ID.String()+`"`, `title="Ana: 8.0"`, `rating-missing person-mint" title="Waiting on Ben"`)
+		assertContains(t, html, `id="dashboard-content" hx-history="false"`, `href="/movies/`+entry.ID.String()+`"`, `title="Ana: 8.0"`, `rating-missing person-mint" title="Waiting on Ben"`)
 		assertOmits(t, html, "Waiting on Ana")
 	}
 }

@@ -192,6 +192,7 @@ templ pickerSync() {
 			// Capture changes even when the user comes back to the same option.
 			select.addEventListener('change', () => { queued = true; }, true);
 			select.addEventListener('htmx:beforeRequest', () => {
+				revision++;
 				saving = true;
 				queued = false;
 			});
@@ -201,10 +202,13 @@ templ pickerSync() {
 					if (!select.isConnected) return;
 					if (!queued) select.value = saved;
 					showError('Failed to save picker');
+					if (stale.has(endpoint)) refreshPicker();
 					return;
 				}
 				if (select.isConnected) {
-					confirmPicker(evt.detail.requestConfig.parameters.picked_by_person_id);
+					// Across visits, commit order can differ from response order.
+					if (stale.has(endpoint)) refreshPicker();
+					else confirmPicker(evt.detail.requestConfig.parameters.picked_by_person_id);
 					return;
 				}
 				// A later visit may have saved another choice. Ask its picker to
@@ -216,7 +220,11 @@ templ pickerSync() {
 				}
 			});
 
-			select.addEventListener('refreshPicker', async function () {
+			select.addEventListener('refreshPicker', refreshPicker);
+			if (stale.has(endpoint)) refreshPicker();
+
+			async function refreshPicker() {
+				if (saving || queued) return;
 				const read = ++revision;
 				try {
 					const response = await fetch(location.href, { cache: 'no-store' });
@@ -228,16 +236,13 @@ templ pickerSync() {
 				} catch {
 					if (select.isConnected && revision === read) showError('Reload to see the latest picker');
 				}
-			});
-
-			if (stale.has(endpoint)) select.dispatchEvent(new Event('refreshPicker'));
+			}
 
 			function showError(message) {
 				document.body.dispatchEvent(new CustomEvent('showToast', { detail: { message, type: 'error' } }));
 			}
 
 			function confirmPicker(value) {
-				revision++;
 				const option = Array.from(select.options).find(o => o.value === value);
 				if (!option) {
 					showError('Reload to see the latest picker');

@@ -6,7 +6,9 @@
     let drag = null;
     const saving = new Set();
     const staleGrids = new WeakSet();
-    let refreshPending = false;
+    const dashboardReads = new WeakMap();
+    let orderVersion = 0;
+    let historyVersion = 0;
 
     document.addEventListener('dragstart', function(e) {
         const item = e.target.closest('.draggable-item');
@@ -85,6 +87,7 @@
         } finally {
             saving.delete(group);
         }
+        orderVersion++;
         if (!grid.isConnected) {
             // Back may be rendering a dashboard read before this write finished.
             requestRefresh();
@@ -101,22 +104,39 @@
         requestRefresh();
     }
 
-    function requestRefresh() {
-        refreshPending = true;
-        refreshIfVisible();
-    }
+    // A dashboard GET can start before the reorder commits but swap in after
+    // its success response. Check each read, including recovery requests.
+    document.addEventListener('htmx:beforeRequest', ({ detail }) => {
+        if (detail.target === document.body || detail.target?.id === 'dashboard-content') {
+            dashboardReads.set(detail.xhr, orderVersion);
+        }
+    });
+    document.addEventListener('htmx:afterSwap', ({ detail }) => {
+        const version = dashboardReads.get(detail.xhr);
+        dashboardReads.delete(detail.xhr);
+        if (version !== undefined && version < orderVersion) requestRefresh();
+    });
+    document.addEventListener('htmx:historyCacheMiss', () => { historyVersion = orderVersion; });
+    document.addEventListener('htmx:historyRestore', ({ detail }) => {
+        // Cached HTML can predate both the current order and the person filter.
+        if (detail.item || historyVersion < orderVersion) requestRefresh();
+    });
 
-    // Keep stale grids read-only until HTMX replaces them with the saved order.
-    function refreshIfVisible() {
-        if (!refreshPending || !document.getElementById('dashboard-content')) return;
-        refreshPending = false;
+    function requestRefresh() {
+        if (!document.getElementById('dashboard-content')) return;
         cancelDrag();
         document.querySelectorAll('.sortable-grid').forEach(grid => staleGrids.add(grid));
         document.body.dispatchEvent(new CustomEvent('refreshGroups'));
     }
 
-    document.addEventListener('htmx:historyRestore', refreshIfVisible);
-    document.addEventListener('htmx:afterSwap', refreshIfVisible);
+    document.addEventListener('htmx:afterRequest', ({ detail }) => {
+        if (detail.target?.id === 'dashboard-content' && detail.target.isConnected && !detail.successful) {
+            const grid = detail.target.querySelector('.sortable-grid');
+            showToast(staleGrids.has(grid)
+                ? 'Could not reload the order. Drag again to retry or reload the page.'
+                : 'Could not refresh the dashboard. Reload the page to retry.', 'error');
+        }
+    });
 
     function showToast(message, type) {
         document.body.dispatchEvent(new CustomEvent('showToast', {
