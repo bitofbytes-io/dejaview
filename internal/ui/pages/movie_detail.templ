@@ -124,6 +124,7 @@ templ movieGroupCard(entry *model.Entry, persons []*model.Person, isAuthenticate
 			<select
 				id="picked-by"
 				name="picked_by_person_id"
+				data-movie-url={ "/movies/" + entry.ID.String() }
 				hx-put={ "/api/entries/" + entry.ID.String() }
 				hx-trigger="change"
 				hx-history="false"
@@ -181,8 +182,11 @@ templ pickerSync() {
 		(function () {
 			const select = document.getElementById('picked-by');
 			const endpoint = select.getAttribute('hx-put');
-			// A successful PUT may land between a history GET and mounting its select.
-			const stale = window.__stalePickers ??= new Set();
+			// An earlier history GET can replace even a still-connected select.
+			// Carry writes into the next visit separately from this visit's reads.
+			const changed = window.__changedPickers ??= new Set();
+			let needsRead = changed.has(endpoint);
+			let changedHere = false;
 			let saved = select.value;
 			let revision = 0;
 			let queued = false;
@@ -198,41 +202,48 @@ templ pickerSync() {
 			});
 			select.addEventListener('htmx:afterRequest', function (evt) {
 				saving = false;
-				if (!evt.detail.successful) {
-					if (!select.isConnected) return;
+				const { successful, xhr, requestConfig } = evt.detail;
+				// Losing the reply does not tell us whether the write committed.
+				const uncertain = xhr.status === 0 || xhr.status >= 500;
+				if (successful || uncertain) {
+					changedHere = true;
+					changed.add(endpoint);
+				}
+				if (!select.isConnected) {
+					const current = document.getElementById('picked-by');
+					if ((successful || uncertain) && current?.getAttribute('hx-put') === endpoint) {
+						current.dispatchEvent(new Event('refreshPicker'));
+					}
+					return;
+				}
+				if (uncertain) {
+					showError('Picker save unconfirmed. Checking the saved choice.');
+				} else if (!successful) {
 					if (!queued) select.value = saved;
 					showError('Failed to save picker');
-					if (stale.has(endpoint)) refreshPicker();
-					return;
 				}
-				if (select.isConnected) {
-					// Across visits, commit order can differ from response order.
-					if (stale.has(endpoint)) refreshPicker();
-					else confirmPicker(evt.detail.requestConfig.parameters.picked_by_person_id);
-					return;
-				}
-				// A later visit may have saved another choice. Ask its picker to
-				// read the current value instead of replaying this old response.
-				stale.add(endpoint);
-				const current = document.getElementById('picked-by');
-				if (current?.getAttribute('hx-put') === endpoint) {
-					current.dispatchEvent(new Event('refreshPicker'));
-				}
+				if (needsRead || uncertain) refreshPicker();
+				else if (successful) confirmPicker(requestConfig.parameters.picked_by_person_id);
 			});
 
 			select.addEventListener('refreshPicker', refreshPicker);
-			if (stale.has(endpoint)) refreshPicker();
+			if (needsRead) refreshPicker();
 
 			async function refreshPicker() {
+				needsRead = true;
 				if (saving || queued) return;
 				const read = ++revision;
 				try {
-					const response = await fetch(location.href, { cache: 'no-store' });
+					const response = await fetch(select.dataset.movieUrl, { cache: 'no-store' });
 					if (!response.ok) throw new Error('Movie unavailable');
 					const page = new DOMParser().parseFromString(await response.text(), 'text/html');
 					const picker = page.getElementById('picked-by');
 					if (picker?.getAttribute('hx-put') !== endpoint) throw new Error('Picker unavailable');
-					if (select.isConnected && revision === read) confirmPicker(picker.value);
+					if (select.isConnected && revision === read) {
+						needsRead = false;
+						if (!changedHere) changed.delete(endpoint);
+						confirmPicker(picker.value);
+					}
 				} catch {
 					if (select.isConnected && revision === read) showError('Reload to see the latest picker');
 				}
@@ -248,7 +259,6 @@ templ pickerSync() {
 					showError('Reload to see the latest picker');
 					return;
 				}
-				stale.delete(endpoint);
 				saved = value;
 				if (!queued && !saving) select.value = value;
 				const line = document.getElementById('detail-picker');

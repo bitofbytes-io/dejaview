@@ -8,7 +8,6 @@
     const staleGrids = new WeakSet();
     const dashboardReads = new WeakMap();
     let orderVersion = 0;
-    let historyVersion = 0;
 
     document.addEventListener('dragstart', function(e) {
         const item = e.target.closest('.draggable-item');
@@ -111,15 +110,28 @@
             dashboardReads.set(detail.xhr, orderVersion);
         }
     });
+    function outdated(xhr) {
+        const version = dashboardReads.get(xhr);
+        dashboardReads.delete(xhr);
+        return version !== undefined && version < orderVersion;
+    }
+
     document.addEventListener('htmx:afterSwap', ({ detail }) => {
-        const version = dashboardReads.get(detail.xhr);
-        dashboardReads.delete(detail.xhr);
-        if (version !== undefined && version < orderVersion) requestRefresh();
+        if (outdated(detail.xhr)) requestRefresh();
     });
-    document.addEventListener('htmx:historyCacheMiss', () => { historyVersion = orderVersion; });
+    document.addEventListener('htmx:historyCacheMiss', ({ detail }) => {
+        dashboardReads.set(detail.xhr, orderVersion);
+    });
+    document.addEventListener('htmx:historyCacheMissLoad', ({ detail }) => {
+        // This is the last event carrying the specific history XHR. HTMX
+        // swaps its response synchronously before notifying historyRestore.
+        if (outdated(detail.xhr)) {
+            document.addEventListener('htmx:historyRestore', requestRefresh, { once: true });
+        }
+    });
     document.addEventListener('htmx:historyRestore', ({ detail }) => {
         // Cached HTML can predate both the current order and the person filter.
-        if (detail.item || historyVersion < orderVersion) requestRefresh();
+        if (detail.item) requestRefresh();
     });
 
     function requestRefresh() {
