@@ -156,7 +156,7 @@ make run
 make test
 ```
 
-Set `DEJAVIEW_TEST_DATABASE_URL` to a dedicated PostgreSQL test database before running `make test`. The test user needs permission to create schemas. Without this variable the database tests are skipped. CI runs PostgreSQL 19 and checks `make test build`, `go vet ./...` and `go test -race ./...`.
+Set `DEJAVIEW_TEST_DATABASE_URL` to a dedicated PostgreSQL test database before running `make test`. The test user needs permission to create schemas. Without this variable the database tests are skipped. CI uses PostgreSQL 19 and runs `make test build`. The `test` target runs all Go packages with the race detector enabled.
 
 Database helpers are available as `make migrate`, `make migrate-status`, and `make migrate-down` when `DATABASE_URL` is configured.
 
