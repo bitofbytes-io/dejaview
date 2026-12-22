@@ -4,16 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"maps"
-	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/drywaters/dejaview/migrations"
+	"github.com/drywaters/dejaview/test-support/testdb"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pressly/goose/v3"
 )
 
@@ -22,7 +22,7 @@ import (
 func TestRunAppliesMigrations(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	admin, schema, databaseURL := testSchema(ctx, t)
+	admin, schema, databaseURL := testdb.OpenUnmigrated(ctx, t)
 
 	provider := migrationProvider(t, databaseURL)
 	for range 2 {
@@ -49,7 +49,7 @@ func TestRunAppliesMigrations(t *testing.T) {
 func TestRunUpgradesExistingDatabase(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	admin, schema, databaseURL := testSchema(ctx, t)
+	admin, schema, databaseURL := testdb.OpenUnmigrated(ctx, t)
 
 	provider := migrationProvider(t, databaseURL)
 	if _, err := provider.UpTo(ctx, 12); err != nil {
@@ -99,8 +99,6 @@ func TestRunRequiresDatabaseURL(t *testing.T) {
 	}
 }
 
-// testSchema creates a throwaway schema and returns an admin connection, the
-// schema name, and a database URL whose search_path points at it.
 func migrationProvider(t *testing.T, databaseURL string) *goose.Provider {
 	t.Helper()
 	db, err := sql.Open("pgx", databaseURL)
@@ -128,42 +126,7 @@ func latestVersion(t *testing.T, provider *goose.Provider) int64 {
 	return sources[len(sources)-1].Version
 }
 
-func testSchema(ctx context.Context, t *testing.T) (*pgx.Conn, string, string) {
-	t.Helper()
-	databaseURL := os.Getenv("DEJAVIEW_TEST_DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("DEJAVIEW_TEST_DATABASE_URL is not set")
-	}
-	admin, err := pgx.Connect(ctx, databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := admin.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	schema := "migrate_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	identifier := pgx.Identifier{schema}.Sanitize()
-	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+identifier); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := admin.Exec(context.Background(), "DROP SCHEMA "+identifier+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-	})
-	parsed, err := url.Parse(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	query := parsed.Query()
-	query.Set("search_path", schema)
-	parsed.RawQuery = query.Encode()
-	return admin, schema, parsed.String()
-}
-
-func gooseVersion(ctx context.Context, t *testing.T, admin *pgx.Conn, schema string) int64 {
+func gooseVersion(ctx context.Context, t *testing.T, admin *pgxpool.Pool, schema string) int64 {
 	t.Helper()
 	var version int64
 	if err := admin.QueryRow(ctx, "SELECT max(version_id) FROM "+pgx.Identifier{schema}.Sanitize()+".goose_db_version WHERE is_applied").Scan(&version); err != nil {
@@ -173,7 +136,7 @@ func gooseVersion(ctx context.Context, t *testing.T, admin *pgx.Conn, schema str
 }
 
 // personNames maps each person's id to their initial and name.
-func personNames(ctx context.Context, t *testing.T, admin *pgx.Conn, schema string) map[string]string {
+func personNames(ctx context.Context, t *testing.T, admin *pgxpool.Pool, schema string) map[string]string {
 	t.Helper()
 	rows, err := admin.Query(ctx, "SELECT id::text, initial || ':' || name FROM "+pgx.Identifier{schema}.Sanitize()+".persons")
 	if err != nil {
@@ -195,7 +158,7 @@ func personNames(ctx context.Context, t *testing.T, admin *pgx.Conn, schema stri
 func TestMigrationsRoundTrip(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	admin, schema, databaseURL := testSchema(ctx, t)
+	admin, schema, databaseURL := testdb.OpenUnmigrated(ctx, t)
 	provider := migrationProvider(t, databaseURL)
 	latest := latestVersion(t, provider)
 
@@ -255,7 +218,7 @@ func TestMigrationsRoundTrip(t *testing.T) {
 	}
 }
 
-func assertPositionIndexes(ctx context.Context, t *testing.T, admin *pgx.Conn, schema string, wantLegacy bool) {
+func assertPositionIndexes(ctx context.Context, t *testing.T, admin *pgxpool.Pool, schema string, wantLegacy bool) {
 	t.Helper()
 	var unique, legacy bool
 	if err := admin.QueryRow(ctx, `SELECT
@@ -269,7 +232,7 @@ func assertPositionIndexes(ctx context.Context, t *testing.T, admin *pgx.Conn, s
 	}
 }
 
-func assertPickerDeleteSetsNull(ctx context.Context, t *testing.T, admin *pgx.Conn, schema string) {
+func assertPickerDeleteSetsNull(ctx context.Context, t *testing.T, admin *pgxpool.Pool, schema string) {
 	t.Helper()
 	identifier := pgx.Identifier{schema}.Sanitize()
 	var pickerID, movieID, entryID uuid.UUID
