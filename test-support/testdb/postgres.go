@@ -1,9 +1,10 @@
-// Package testdb builds a migrated PostgreSQL schema for an individual test.
+// Package testdb creates isolated PostgreSQL schemas for tests.
 package testdb
 
 import (
 	"context"
 	"maps"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -44,14 +45,27 @@ func OpenAt(t *testing.T, version int64) (context.Context, *pgxpool.Pool, *goose
 	return ctx, pool, provider
 }
 
-func openSchema(t *testing.T, params map[string]string) (context.Context, *pgxpool.Pool, *goose.Provider) {
+// OpenUnmigrated creates an empty schema and returns the admin pool, schema
+// name, and a database URL with search_path set to that schema.
+func OpenUnmigrated(ctx context.Context, t *testing.T) (*pgxpool.Pool, string, string) {
+	t.Helper()
+	admin, schema, databaseURL := createSchema(ctx, t)
+	parsed, err := url.Parse(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsed.Query()
+	query.Set("search_path", schema)
+	parsed.RawQuery = query.Encode()
+	return admin, schema, parsed.String()
+}
+
+func createSchema(ctx context.Context, t *testing.T) (*pgxpool.Pool, string, string) {
 	t.Helper()
 	databaseURL := os.Getenv("DEJAVIEW_TEST_DATABASE_URL")
 	if databaseURL == "" {
 		t.Skip("DEJAVIEW_TEST_DATABASE_URL is not set")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
 	admin, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +83,14 @@ func openSchema(t *testing.T, params map[string]string) (context.Context, *pgxpo
 			t.Error(err)
 		}
 	})
+	return admin, schema, databaseURL
+}
+
+func openSchema(t *testing.T, params map[string]string) (context.Context, *pgxpool.Pool, *goose.Provider) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	_, schema, databaseURL := createSchema(ctx, t)
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		t.Fatal(err)
