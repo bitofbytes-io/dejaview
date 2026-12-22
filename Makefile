@@ -51,8 +51,8 @@ migrate-status: ## Show migration status
 	goose -dir migrations postgres "$$DATABASE_URL" status
 
 # Testing
-test: templ tail-prod ## Generate assets and run Go tests
-	go test -v ./...
+test: templ tail-prod ## Generate assets and run Go tests with the race detector
+	go test -race -v ./...
 
 # Docker (production)
 # CI sets METADATA_FILE to read the pushed image digest from buildx's metadata.
