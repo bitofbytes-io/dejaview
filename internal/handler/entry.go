@@ -46,10 +46,8 @@ func parseGroupVersion(value string) (*int64, error) {
 func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	entryIDStr := chi.URLParam(r, "id")
-	entryID, err := uuid.Parse(entryIDStr)
-	if err != nil {
-		http.Error(w, "Invalid entry ID", http.StatusBadRequest)
+	entryID, ok := parseIDParam(w, r, invalidEntryID)
+	if !ok {
 		return
 	}
 
@@ -77,6 +75,7 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 		// An omitted picker is unchanged. A submitted blank clears it.
 		pickedByID := uuid.Nil
 		if pickedByStr := r.FormValue("picked_by_person_id"); pickedByStr != "" {
+			var err error
 			pickedByID, err = uuid.Parse(pickedByStr)
 			if err != nil {
 				slog.Warn("invalid picked_by_person_id", "error", err, "picked_by_person_id", pickedByStr, "entry_id", entryID)
@@ -87,7 +86,7 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 		input.PickedByPersonID = &pickedByID
 	}
 
-	err = h.entryRepo.Update(ctx, entryID, input)
+	err := h.entryRepo.Update(ctx, entryID, input)
 	if errors.Is(err, repository.ErrEntryNotFound) {
 		http.Error(w, "Entry not found", http.StatusNotFound)
 		return
@@ -123,10 +122,8 @@ func (h *EntryHandler) Update(w http.ResponseWriter, r *http.Request) {
 func (h *EntryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	entryIDStr := chi.URLParam(r, "id")
-	entryID, err := uuid.Parse(entryIDStr)
-	if err != nil {
-		http.Error(w, "Invalid entry ID", http.StatusBadRequest)
+	entryID, ok := parseIDParam(w, r, invalidEntryID)
+	if !ok {
 		return
 	}
 
@@ -134,7 +131,7 @@ func (h *EntryHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = h.entryRepo.Delete(ctx, entryID)
+	err := h.entryRepo.Delete(ctx, entryID)
 	if errors.Is(err, repository.ErrEntryNotFound) {
 		http.Error(w, "Entry not found", http.StatusNotFound)
 		return

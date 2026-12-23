@@ -17,7 +17,6 @@ import (
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/repository"
 	"github.com/drywaters/dejaview/internal/ui/pages"
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
@@ -55,10 +54,8 @@ func NewRatingHandler(ratingRepo ratingRepository, entryRepo entryRepository, pe
 func (h *RatingHandler) SaveRatings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	entryIDStr := chi.URLParam(r, "id")
-	entryID, err := uuid.Parse(entryIDStr)
-	if err != nil {
-		http.Error(w, "Invalid entry ID", http.StatusBadRequest)
+	entryID, ok := parseIDParam(w, r, invalidEntryID)
+	if !ok {
 		return
 	}
 

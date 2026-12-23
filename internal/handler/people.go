@@ -14,7 +14,6 @@ import (
 	"github.com/drywaters/dejaview/internal/model"
 	"github.com/drywaters/dejaview/internal/repository"
 	"github.com/drywaters/dejaview/internal/ui/pages"
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
@@ -142,9 +141,8 @@ func (h *PeopleHandler) Create(w http.ResponseWriter, r *http.Request) {
 // card through htmx gets just that card back, so the page keeps its scroll
 // position; a plain form post gets a redirect to the page.
 func (h *PeopleHandler) Update(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		http.Error(w, "Invalid person ID", http.StatusBadRequest)
+	id, ok := parseIDParam(w, r, invalidPersonID)
+	if !ok {
 		return
 	}
 	inPlace := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Boosted") != "true"
@@ -221,9 +219,8 @@ func renderPersonCard(w http.ResponseWriter, r *http.Request, person *model.Pers
 
 // Delete removes a person who has no ratings or picks.
 func (h *PeopleHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		http.Error(w, "Invalid person ID", http.StatusBadRequest)
+	id, ok := parseIDParam(w, r, invalidPersonID)
+	if !ok {
 		return
 	}
 
@@ -231,7 +228,7 @@ func (h *PeopleHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = h.personRepo.Delete(r.Context(), id)
+	err := h.personRepo.Delete(r.Context(), id)
 	if errors.Is(err, repository.ErrPersonNotFound) {
 		redirectPeople(w, r, "not_found")
 		return
