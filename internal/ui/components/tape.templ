@@ -1,0 +1,127 @@
+package components
+
+import (
+	"strconv"
+
+	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/internal/tmdb"
+	"github.com/drywaters/dejaview/internal/ui"
+)
+
+// Each spine is a working detail link even before the deck initializes. Only
+// the selected tape loads its backdrop, regardless of collection size.
+templ Tape(entry *model.Entry, persons []*model.Person, sortable bool) {
+	{{ movie := entry.Movie }}
+	<li
+		class={ "tape-case", templ.KV("draggable-item", sortable) }
+		data-entry-id={ entry.ID.String() }
+		if sortable {
+			draggable="true"
+			title="Drag to reorder"
+		}
+	>
+		<a
+			class="tape"
+			href={ templ.SafeURL("/movies/" + entry.ID.String()) }
+			hx-boost="false"
+			if sortable {
+				draggable="false"
+			}
+			if path := movie.Metadata().BackdropPath; path != "" {
+				data-backdrop={ tmdb.ImageURL(path, "w780") }
+			}
+			if movie.PosterURL != nil {
+				data-poster={ *movie.PosterURL }
+			}
+			if movie.ReleaseYear != nil {
+				data-year={ strconv.Itoa(*movie.ReleaseYear) }
+			}
+			if entry.PickedByPerson != nil {
+				data-picker={ entry.PickedByPerson.Name }
+			}
+			data-runtime={ movie.FormattedRuntime() }
+			data-ratings={ strconv.Itoa(entry.RatingCount()) }
+		>
+			<span class={ "tape-label", entryPickerColor(entry) }>
+				<span class="tape-number" aria-hidden="true"></span>
+				<span class="tape-title">{ movie.Title }</span>
+				if entry.PickedByPerson != nil {
+					<span class="tape-picker" title={ "Picked by " + entry.PickedByPerson.Name }>
+						<span class="sr-only">{ "Picked by " + entry.PickedByPerson.Name }</span>
+						<span aria-hidden="true">{ entry.PickedByPerson.Initial }</span>
+					</span>
+				}
+			</span>
+			<span class="tape-score">
+				<span aria-hidden="true">★</span>
+				if avg := entry.AverageRating(); avg != nil {
+					<span class="sr-only">Average</span>{ ui.FormatFloat(*avg) }
+				} else {
+					<span class="sr-only">Not rated</span>—
+				}
+			</span>
+			<span class="tape-ratings">
+				for _, rating := range entry.Ratings {
+					<span class={ "rating-badge", model.ScoreColorClass(rating.Score) } title={ rating.Person.Name + ": " + ui.FormatFloat(rating.Score) }>
+						{ rating.Person.Initial } { ui.FormatFloat(rating.Score) }
+					</span>
+				}
+				for _, person := range entry.MissingRaters(persons) {
+					<span class={ "rating-badge rating-missing", person.ColorClass() } title={ "Waiting on " + person.Name }>
+						{ person.Initial } —
+					</span>
+				}
+			</span>
+		</a>
+		if sortable {
+			<div class="move-tape">
+				<button type="button" data-move="-1" aria-label={ "Move " + movie.Title + " earlier" }>↑</button>
+				<button type="button" data-move="1" aria-label={ "Move " + movie.Title + " later" }>↓</button>
+			</div>
+		}
+	</li>
+}
+
+func entryPickerColor(entry *model.Entry) string {
+	if entry.PickedByPerson == nil {
+		return ""
+	}
+	return entry.PickedByPerson.ColorClass()
+}
+
+templ Television(authenticated bool) {
+	<div class="equipment">
+		<div class="tv">
+			<div class="bezel">
+				<a class="glass" hx-boost="false">
+					<span class="osd"><span>▶ Play</span><span class="counter"></span></span>
+					<span class="tv-title" aria-live="polite" aria-atomic="true">
+						<strong></strong>
+						<small></small>
+					</span>
+				</a>
+			</div>
+			<div class="tv-controls" aria-hidden="true">
+				<span class="dial"></span><span class="dial"></span>
+				<span class="speaker"></span>
+				<span class="power"></span>
+				<span class="stereo">STEREO</span>
+			</div>
+		</div>
+		<div class="vcr">
+			<span class="vhs" aria-hidden="true">VHS</span>
+			<span class="readout"></span>
+			<button type="button" data-deck="prev" aria-label="Previous tape">◀◀</button>
+			<a class="rate-movie" hx-boost="false">
+				<span aria-hidden="true">★</span>
+				if authenticated {
+					Rate movie
+				} else {
+					View movie
+				}
+			</a>
+			<button type="button" data-deck="next" aria-label="Next tape">▶▶</button>
+		</div>
+		<div class="playing-ratings" aria-label="Ratings for selected movie"></div>
+	</div>
+}

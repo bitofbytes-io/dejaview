@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/drywaters/dejaview/internal/model"
+	"github.com/drywaters/dejaview/internal/ui/components"
 	"github.com/drywaters/dejaview/internal/ui/layout"
 )
 
@@ -17,7 +18,6 @@ type PeopleFormData struct {
 templ PeoplePage(people []*model.Person, form PeopleFormData, errorMessage string, isAuthenticated bool) {
 	@layout.Base("People") {
 		@layout.Header(isAuthenticated, "people")
-
 		<main class="page page-narrow">
 			<h1 class="detail-title">People</h1>
 			<p class="muted-note page-intro">
@@ -26,17 +26,14 @@ templ PeoplePage(people []*model.Person, form PeopleFormData, errorMessage strin
 					{ " Right now that's " + strconv.Itoa(model.TrophyRatingThreshold(len(people))) + " of " + strconv.Itoa(len(people)) + " people." }
 				}
 			</p>
-
 			if errorMessage != "" {
 				<div class="login-error" role="alert">{ errorMessage }</div>
 			}
-
 			<section class="people-list" aria-label="Current people">
 				for _, person := range people {
 					@PersonCard(person, PeopleFormData{Name: person.Name, Color: person.Color}, "")
 				}
 			</section>
-
 			<section class="card" aria-labelledby="add-person-title">
 				<h2 id="add-person-title" class="card-title">Add a person</h2>
 				<form action="/people" method="POST" class="people-form">
@@ -82,6 +79,7 @@ templ PeoplePage(people []*model.Person, form PeopleFormData, errorMessage strin
 templ PersonCard(person *model.Person, form PeopleFormData, errorMessage string) {
 	<div id={ "person-" + person.ID.String() } class={ "card", person.ColorClass() }>
 		<div class="people-row-head">
+			@components.Avatar(person)
 			<span class="people-badge" aria-hidden="true">{ person.Initial }</span>
 			<h2 class="card-title">{ person.Name }</h2>
 		</div>

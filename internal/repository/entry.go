@@ -135,8 +135,8 @@ func (r *EntryRepository) ListDashboard(ctx context.Context) ([]*model.Entry, mo
 	return entries, state, err
 }
 
-// The dashboard and top movies share poster fields. Keep synopsis and
-// TMDB metadata on the detail query only.
+// The dashboard and top movies share these fields. Only the detail query
+// needs the synopsis and full TMDB metadata.
 const posterColumns = `e.id, e.group_number, m.title, m.release_year, m.poster_url,
 	p.id, p.initial, p.name, p.color`
 
@@ -154,7 +154,9 @@ func scanPoster(row pgx.Row, extra ...any) (*model.Entry, error) {
 }
 
 func dashboardEntries(ctx context.Context, tx pgx.Tx) ([]*model.Entry, error) {
-	const query = `SELECT ` + posterColumns + entryJoins + ` ORDER BY e.group_number DESC, e.position DESC`
+	const query = `SELECT ` + posterColumns + `, m.runtime_minutes,
+		jsonb_build_object('backdrop_path', m.metadata_json->'backdrop_path')` + entryJoins + `
+		ORDER BY e.group_number DESC, e.position DESC`
 	rows, err := tx.Query(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("list entries: %w", err)
@@ -163,10 +165,14 @@ func dashboardEntries(ctx context.Context, tx pgx.Tx) ([]*model.Entry, error) {
 
 	var entries []*model.Entry
 	for rows.Next() {
-		entry, err := scanPoster(rows)
+		var runtime *int
+		var metadata []byte
+		entry, err := scanPoster(rows, &runtime, &metadata)
 		if err != nil {
 			return nil, err
 		}
+		entry.Movie.RuntimeMinutes = runtime
+		entry.Movie.MetadataJSON = metadata
 		entries = append(entries, entry)
 	}
 	if err := rows.Err(); err != nil {

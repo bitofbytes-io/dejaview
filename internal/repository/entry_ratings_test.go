@@ -71,3 +71,30 @@ func TestListDashboardPostgres(t *testing.T) {
 		t.Fatalf("GetByID ratings by %q for %q, want ACD for Two C", got, single.Movie.Title)
 	}
 }
+
+func TestDashboardMoviePreviewPostgres(t *testing.T) {
+	ctx, pool := testdb.Open(t)
+	repo := NewEntryRepository(pool)
+	id := insertTestMovie(t, ctx, pool, "Movie with a backdrop")
+	_, err := pool.Exec(ctx, `UPDATE movies SET runtime_minutes=95, synopsis='Long description',
+		metadata_json='{"backdrop_path":"/scene.jpg","tagline":"Movie tagline"}' WHERE id=$1`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createTestEntry(t, ctx, repo, id, 1)
+	entries, _, err := repo.ListDashboard(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("got %d entries, want 1", len(entries))
+	}
+	movie := entries[0].Movie
+	meta := movie.Metadata()
+	if movie.FormattedRuntime() != "1h 35m" || meta.BackdropPath != "/scene.jpg" {
+		t.Fatalf("missing preview information for %+v", movie)
+	}
+	if meta.Tagline != "" || movie.Synopsis != nil {
+		t.Fatal("dashboard loaded detail-only fields")
+	}
+}

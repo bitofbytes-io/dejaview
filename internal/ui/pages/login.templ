@@ -1,21 +1,15 @@
 package pages
 
-import (
-	"github.com/drywaters/dejaview/internal/ui/layout"
-	"github.com/drywaters/dejaview/internal/ui/components"
-)
+import "github.com/drywaters/dejaview/internal/ui/layout"
 
 templ LoginPage(errorType string, redirectURL string) {
 	@layout.Base("Login") {
 		<main class="login-screen">
 			<div class="login-card">
 				<div class="text-center mb-8">
-					@components.Icon("clapperboard-logo", "text-5xl text-neon-rose")
-					<p class="osd osd-lg osd-rose mt-4"><span class="osd-blink">&#9654;</span> Press play</p>
-					<h1 class="detail-title mt-2">Deja<span class="text-neon-rose">View</span></h1>
+					<h1>@layout.Wordmark()</h1>
 					<p class="mt-2 text-ink-muted">Family movie night tracker</p>
 				</div>
-
 				if errorType != "" {
 					<div class="login-error" role="alert">
 						<strong>Can't sign in.</strong>
@@ -30,11 +24,9 @@ templ LoginPage(errorType string, redirectURL string) {
 						}
 					</div>
 				}
-
 				<!-- Not boosted: HTMX drops 4xx bodies, which would hide the 429 rate-limit page. -->
 				<form action="/login" method="POST" class="space-y-4" hx-boost="false">
 					<input type="hidden" name="redirect" value={ redirectURL }/>
-
 					<div>
 						<label for="api_key" class="field-label">Access token</label>
 						<input
@@ -47,12 +39,9 @@ templ LoginPage(errorType string, redirectURL string) {
 							placeholder="Enter your token"
 						/>
 					</div>
-
 					<button type="submit" class="btn-primary w-full">Sign in</button>
 				</form>
-
 				<hr class="divider my-8"/>
-
 				<p class="osd osd-dim login-footer">The Waters family collection</p>
 			</div>
 		</main>

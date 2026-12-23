@@ -25,7 +25,7 @@ func TestMovieDetailPageControls(t *testing.T) {
 	entry, persons := ratedEntry()
 	edit := []string{
 		`hx-put="/api/entries/` + entry.ID.String() + `/ratings"`,
-		"Save ratings", `type="submit"`, "rating-input", "rating-clear", `value="8.0"`, `step="0.1"`,
+		"Save ratings", `type="submit"`, "rating-input", "rating-level", "rating-clear", `value="8.0"`, `step="0.1"`,
 		`name="original[` + persons[0].ID.String() + `]"`,
 		`name="original[` + persons[1].ID.String() + `]"`,
 		`id="picked-by"`, `for="picked-by"`, `hx-history="false"`, "hx-delete=", "Remove from collection",

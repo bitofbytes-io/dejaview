@@ -42,6 +42,7 @@ func TestDashboardControls(t *testing.T) {
 	data.Filter.Needs = ben
 	filtered := render(t, DashboardPage(data))
 	assertContains(t, filtered, addMovie...)
+	assertContains(t, filtered, "Waiting for Ben to rate", `href="/?needs="`, "Show all movies")
 	assertOmits(t, filtered, reorder...)
 	assertOmits(t, filtered, "Alien", `id="group-2"`)
 
@@ -53,8 +54,37 @@ func TestDashboardControls(t *testing.T) {
 
 func TestDashboardEmptyStateMatchesVisitor(t *testing.T) {
 	visitor := render(t, DashboardContent(DashboardData{CurrentGroup: 1}))
-	assertOmits(t, visitor, "Search for a movie above")
+	assertOmits(t, visitor, "Choose Add movie")
 	assertContains(t, visitor, "Check back after the next movie night.")
 	signedIn := render(t, DashboardContent(DashboardData{CurrentGroup: 1, Authenticated: true}))
-	assertContains(t, signedIn, "Search for a movie above to start your collection.")
+	assertContains(t, signedIn, "Choose Add movie to start your collection.")
+}
+
+func TestLivingRoomTapeDataAndReordering(t *testing.T) {
+	entry, people := ratedEntry()
+	entry.Movie.MetadataJSON = []byte(`{"backdrop_path":"/scene.jpg"}`)
+	entry.Movie.ReleaseYear = new(1995)
+	entry.Movie.RuntimeMinutes = new(170)
+	entry.Movie.PosterURL = new("/heat.jpg")
+	other := &model.Entry{ID: uuid.New(), GroupNumber: 1, Movie: &model.Movie{Title: "Alien"}}
+	data := DashboardData{
+		Persons: people, CurrentGroup: 1, Authenticated: true,
+		Groups: []GroupData{{Number: 1, Entries: []*model.Entry{entry, other}}},
+	}
+	html := render(t, DashboardPage(data))
+	assertContains(t, html, `data-backdrop="https://image.tmdb.org/t/p/w780/scene.jpg"`,
+		`data-runtime="2h 50m"`, `data-poster="/heat.jpg"`, `data-picker="Ben"`, `data-year="1995"`,
+		`data-count="2"`, `data-capacity="8"`, `aria-label="Move Heat later"`, `aria-label="Move Alien earlier"`,
+		`data-deck="random"`, "Rate movie", "Reorder tapes")
+	assertOmits(t, html, "<img ")
+
+	data.Authenticated = false
+	visitor := render(t, DashboardPage(data))
+	assertContains(t, visitor, "View movie", "Next tape")
+	assertOmits(t, visitor, "Rate movie", "Reorder tapes", "data-move=", `id="add-movie"`)
+
+	data.Authenticated = true
+	data.Filter = RatingFilter{Needs: people[1], Waiting: []Waiting{{Person: people[1], Count: 2}}}
+	filtered := render(t, DashboardContent(data))
+	assertOmits(t, filtered, "Reorder tapes", "data-move=")
 }

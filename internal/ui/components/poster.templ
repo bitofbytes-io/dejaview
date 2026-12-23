@@ -4,17 +4,13 @@ import (
 	"strconv"
 
 	"github.com/drywaters/dejaview/internal/model"
-	"github.com/drywaters/dejaview/internal/ui"
 )
 
 // Poster renders a movie poster, or a blank tape sleeve when there is none
-templ Poster(movie *model.Movie, sortable bool) {
+templ Poster(movie *model.Movie) {
 	if movie.PosterURL != nil && *movie.PosterURL != "" {
 		<img
 			src={ *movie.PosterURL }
-			if sortable {
-				draggable="false"
-			}
 			alt={ movie.Title }
 			class="poster-image"
 			loading="lazy"
@@ -25,55 +21,6 @@ templ Poster(movie *model.Movie, sortable bool) {
 			if movie.ReleaseYear != nil {
 				<span class="ph-year">{ strconv.Itoa(*movie.ReleaseYear) }</span>
 			}
-		</div>
-	}
-}
-
-templ posterLink(entry *model.Entry, persons []*model.Person, sortable bool) {
-	<a
-		href={ templ.SafeURL("/movies/" + entry.ID.String()) }
-		class="poster-card"
-		if sortable {
-			draggable="false"
-		}
-	>
-		if entry.PickedByPerson != nil {
-			<span class={ "picker-badge", entry.PickedByPerson.ColorClass() } title={ "Picked by " + entry.PickedByPerson.Name }>
-				{ entry.PickedByPerson.Initial }
-			</span>
-		}
-		@Poster(entry.Movie, sortable)
-
-		if missing := entry.MissingRaters(persons); len(entry.Ratings) > 0 || len(missing) > 0 {
-			<div class="poster-overlay">
-				for _, rating := range entry.Ratings {
-					<span class={ "rating-badge", model.ScoreColorClass(rating.Score) } title={ rating.Person.Name + ": " + ui.FormatFloat(rating.Score) }>
-						{ rating.Person.Initial }
-					</span>
-				}
-				for _, person := range missing {
-					<span class={ "rating-badge rating-missing", person.ColorClass() } title={ "Waiting on " + person.Name }>
-						{ person.Initial }
-					</span>
-				}
-			</div>
-		}
-	</a>
-}
-
-// PosterCard gives sortable grids control of dragging the entire card.
-// Elsewhere links and images retain their native browser behavior.
-templ PosterCard(entry *model.Entry, persons []*model.Person, sortable bool) {
-	if !sortable {
-		@posterLink(entry, persons, false)
-	} else {
-		<div class="draggable-item" draggable="true" data-entry-id={ entry.ID.String() }>
-			<div class="drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">
-				<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
-					<path d="M7 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 2zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 7 14zm6-8a2 2 0 1 0-.001-4.001A2 2 0 0 0 13 6zm0 2a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 8zm0 6a2 2 0 1 0 .001 4.001A2 2 0 0 0 13 14z"/>
-				</svg>
-			</div>
-			@posterLink(entry, persons, true)
 		</div>
 	}
 }

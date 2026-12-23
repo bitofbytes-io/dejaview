@@ -37,7 +37,7 @@
         if (!over || over === drag.item) return;
 
         const rect = over.getBoundingClientRect();
-        const after = e.clientX > rect.left + rect.width / 2 || e.clientY > rect.top + rect.height / 2;
+        const after = e.clientY > rect.top + rect.height / 2;
         drag.grid.insertBefore(drag.item, after ? over.nextSibling : over);
     });
 
@@ -68,6 +68,32 @@
         if (drag && e.target === drag.grid) cancelDrag();
     });
 
+    // Touch and keyboard users use the same version checks and recovery as a drag.
+    document.addEventListener('click', e => {
+        const toggle = e.target.closest('.reorder-toggle');
+        if (toggle) {
+            const active = toggle.closest('.group-section').classList.toggle('reordering');
+            toggle.setAttribute('aria-pressed', String(active));
+            toggle.textContent = active ? 'Done reordering' : 'Reorder tapes';
+            return;
+        }
+        const button = e.target.closest('[data-move]');
+        if (!button) return;
+        const item = button.closest('.draggable-item');
+        const grid = item.closest('.sortable-grid');
+        if (saving.has(grid.dataset.group)) return;
+        if (staleGrids.has(grid)) return requestRefresh();
+        const next = item.nextElementSibling;
+        const earlier = button.dataset.move === '-1';
+        if (earlier ? !item.previousElementSibling : !next) return;
+        grid.insertBefore(item, earlier ? item.previousElementSibling : next.nextElementSibling);
+        // The button becomes hidden on reaching the end of the stack.
+        const atEnd = earlier ? !item.previousElementSibling : !item.nextElementSibling;
+        const focus = atEnd ? item.querySelector(earlier ? '[data-move="1"]' : '[data-move="-1"]') : button;
+        focus.focus();
+        saveOrder({ grid, item, next });
+    });
+
     async function saveOrder(move) {
         const { grid } = move;
         const group = grid.dataset.group;
@@ -93,6 +119,7 @@
             return;
         }
         if (response?.ok) {
+            grid.dispatchEvent(new CustomEvent('tapesReordered', { bubbles: true }));
             showToast('Order updated!', 'success');
             return;
         }

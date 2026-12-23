@@ -14,6 +14,15 @@ templ RatingInputSimple(person *model.Person, currentScore *float64) {
 		{{ value = ui.FormatFloat(*currentScore) }}
 	}
 	<div class="rating-controls">
+		<input
+			type="range"
+			class="rating-level"
+			min="0"
+			max="10"
+			step="0.1"
+			value={ value }
+			aria-label={ "Adjust " + person.Name + "'s rating" }
+		/>
 		<input type="hidden" name={ "original[" + person.ID.String() + "]" } value={ value }/>
 		<input
 			type="number"
@@ -28,19 +37,16 @@ templ RatingInputSimple(person *model.Person, currentScore *float64) {
 			class="rating-input"
 			aria-label={ person.Name + "'s rating" }
 		/>
-		if currentScore != nil {
-			<button
-				type="button"
-				onclick="this.previousElementSibling.value = ''"
-				class="btn-icon rating-clear"
-				title="Clear rating"
-				aria-label={ "Clear " + person.Name + "'s rating" }
-			>
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-				</svg>
-			</button>
-		}
+		<button
+			type="button"
+			class="btn-icon rating-clear"
+			title="Clear rating"
+			aria-label={ "Clear " + person.Name + "'s rating" }
+		>
+			<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+			</svg>
+		</button>
 	</div>
 }
 
@@ -51,7 +57,7 @@ templ PersonRatingRowSimple(entry *model.Entry, person *model.Person, editable b
 	{{ score := entry.ScoreBy(person.ID) }}
 	<div class={ "rating-row", person.ColorClass(), templ.KV("rating-row-missing", score == nil) }>
 		<span class="rating-person min-w-0" title={ person.Name }>
-			<span class="initial" aria-hidden="true">{ person.Initial }</span>
+			@Avatar(person)
 			<span class="truncate">{ person.Name }</span>
 		</span>
 		if editable {
