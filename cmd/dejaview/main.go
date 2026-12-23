@@ -74,6 +74,8 @@ func run() error {
 
 	assetsVersion, err := assets.Version(
 		filepath.Join("static", "styles.css"),
+		filepath.Join("static", "favicon.svg"),
+		filepath.Join("static", "site.webmanifest"),
 		filepath.Join("static", "dragdrop.js"),
 		filepath.Join("static", "living-room.js"),
 		filepath.Join("static", "htmx.min.js"),

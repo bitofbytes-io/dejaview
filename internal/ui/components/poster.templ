@@ -1,10 +1,6 @@
 package components
 
-import (
-	"strconv"
-
-	"github.com/drywaters/dejaview/internal/model"
-)
+import "github.com/drywaters/dejaview/internal/model"
 
 // Poster renders a movie poster, or a blank tape sleeve when there is none
 templ Poster(movie *model.Movie) {
@@ -16,11 +12,6 @@ templ Poster(movie *model.Movie) {
 			loading="lazy"
 		/>
 	} else {
-		<div class="poster-placeholder" role="img" aria-label={ movie.Title }>
-			<span class="ph-title">{ movie.Title }</span>
-			if movie.ReleaseYear != nil {
-				<span class="ph-year">{ strconv.Itoa(*movie.ReleaseYear) }</span>
-			}
-		</div>
+		<div class="poster-placeholder" role="img" aria-label={ movie.Title }></div>
 	}
 }

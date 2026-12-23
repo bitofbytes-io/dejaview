@@ -72,7 +72,8 @@ func TestLivingRoomTapeDataAndReordering(t *testing.T) {
 		Groups: []GroupData{{Number: 1, Entries: []*model.Entry{entry, other}}},
 	}
 	html := render(t, DashboardPage(data))
-	assertContains(t, html, `data-backdrop="https://image.tmdb.org/t/p/w780/scene.jpg"`,
+	assertContains(t, html, `class="group-name" aria-hidden="true"`, `id="view-group"`, "Group 01",
+		`data-backdrop="https://image.tmdb.org/t/p/w780/scene.jpg"`,
 		`data-runtime="2h 50m"`, `data-poster="/heat.jpg"`, `data-picker="Ben"`, `data-year="1995"`,
 		`data-count="2"`, `data-capacity="8"`, `aria-label="Move Heat later"`, `aria-label="Move Alien earlier"`,
 		`data-deck="random"`, "Rate movie", "Reorder tapes")

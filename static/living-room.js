@@ -53,7 +53,9 @@
         for (const section of deck.querySelectorAll('.group-section')) {
             section.hidden = section !== group;
         }
-        deck.querySelector('#view-group').value = number;
+        const selector = deck.querySelector('#view-group');
+        selector.value = number;
+        deck.querySelector('.group-name').textContent = selector.selectedOptions[0].textContent;
         const { count, capacity } = group.dataset;
         deck.querySelector('#pick-count').textContent = count + ' of ' + capacity + ' picks';
         deck.querySelector('.segments').replaceChildren(...Array.from({ length: Number(capacity) }, (_, i) => {

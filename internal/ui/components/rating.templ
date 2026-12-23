@@ -58,7 +58,7 @@ templ PersonRatingRowSimple(entry *model.Entry, person *model.Person, editable b
 	<div class={ "rating-row", person.ColorClass(), templ.KV("rating-row-missing", score == nil) }>
 		<span class="rating-person min-w-0" title={ person.Name }>
 			@Avatar(person)
-			<span class="truncate">{ person.Name }</span>
+			<span>{ person.Name }</span>
 		</span>
 		if editable {
 			@RatingInputSimple(person, score)

@@ -9,11 +9,12 @@ templ Base(title string) {
 			<meta name="theme-color" content="#f7eac8"/>
 			<title>{ title } | DejaView</title>
 			<!-- Favicons -->
-			<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/>
-			<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"/>
-			<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png"/>
-			<link rel="icon" type="image/x-icon" href="/favicon.ico"/>
-			<link rel="manifest" href="/site.webmanifest"/>
+			<link rel="apple-touch-icon" sizes="180x180" href={ AssetURL("/apple-touch-icon.png") }/>
+			<link rel="icon" type="image/png" sizes="32x32" href={ AssetURL("/favicon-32x32.png") }/>
+			<link rel="icon" type="image/png" sizes="16x16" href={ AssetURL("/favicon-16x16.png") }/>
+			<link rel="icon" type="image/x-icon" href={ AssetURL("/favicon.ico") }/>
+			<link rel="icon" type="image/svg+xml" sizes="any" href={ AssetURL("/static/favicon.svg") }/>
+			<link rel="manifest" href={ AssetURL("/site.webmanifest") }/>
 			<link rel="preload" as="font" href="/static/fonts/shrikhand.woff2" type="font/woff2" crossorigin/>
 			<!-- HTMX -->
 			<script src={ AssetURL("/static/htmx.min.js") }></script>

@@ -91,7 +91,7 @@ templ DashboardContent(data DashboardData) {
 				<span>Add movie</span>
 			</h2>
 			<div class="flex flex-col sm:flex-row sm:items-end gap-4">
-				<div class="sm:flex-1">
+				<div class="min-w-0 sm:flex-1">
 					<label for="movie-search" class="field-label">Search TMDB</label>
 					<input
 						type="search"
@@ -156,6 +156,7 @@ templ DashboardContent(data DashboardData) {
 			<div class="deck-bar">
 				<label class="group-selector">
 					<span class="sr-only">Choose movie group</span>
+					<span class="group-name" aria-hidden="true"></span>
 					<select id="view-group">
 						for _, group := range groups {
 							<option value={ strconv.Itoa(group.Number) }>{ fmt.Sprintf("Group %02d", group.Number) }</option>
