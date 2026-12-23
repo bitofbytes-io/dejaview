@@ -11,18 +11,15 @@ import (
 templ StatsPage(data *model.StatsData, isAuthenticated bool) {
 	@layout.Base("Trophy Room") {
 		@layout.Header(isAuthenticated, "stats")
-
 		<main class="trophy-room page page-narrow">
 			<header class="trophy-room-hero">
-				<span class="tracking-roll" aria-hidden="true"><span class="tracking-band"></span></span>
 				<div class="trophy-room-hero-icon">
 					@components.Icon("trophy", "")
 				</div>
-				<p class="trophy-room-kicker"><span class="osd-blink">&#9654;</span> Family movie night presents</p>
+				<p class="trophy-room-kicker">Family movie night presents</p>
 				<h1>Family Trophy Room</h1>
 				<p class="trophy-room-subtitle">The movies we loved most, and who picked them.</p>
 			</header>
-
 			if data.TotalMoviesWatched == 0 {
 				<section class="trophy-room-empty">
 					@components.Icon("popcorn", "")
@@ -45,7 +42,6 @@ templ StatsPage(data *model.StatsData, isAuthenticated bool) {
 						<span class="family-total-label">Family-Rated Movies</span>
 					</div>
 				</section>
-
 				<section class="trophy-room-section trophy-room-bonus">
 					<h2 class="trophy-room-section-title">
 						@components.Icon("slot-machine", "")
@@ -53,38 +49,33 @@ templ StatsPage(data *model.StatsData, isAuthenticated bool) {
 					</h2>
 					@components.AdvantageBanner(data.AdvantageHolder, data.AdvantageGroup)
 				</section>
-
 				@trophySection("trophy", "Family High Fives", "Three trophies. Plenty of bragging rights.") {
 					@components.TrophyGrid(data.Trophies)
 				}
-
 				@trophySection("film-reel", "Genre Spotlight", "What we pick and what we love.") {
 					@components.GenreSpotlight(data.Genres)
 				}
-
 				@trophySection("bar-chart", "Decades We Watch", "Which eras we pick, and how we rate them.") {
 					@components.DecadeBreakdown(data.Decades)
 				}
-
 				@trophySection("bar-chart", "Picks Over Time", "Movies added each month, by who picked them.") {
 					@components.MonthlyPicks(data.MonthlyPicks)
 				}
-
 				@trophySection("bar-chart", "How Everyone Rates", "Harsh critic or generous fan? Every score, by person.") {
 					@components.RatingDistributions(data.Distributions)
 				}
-
 				@trophySection("target", "Taste Match", "Who agrees, and who goes their own way.") {
 					@components.TasteMatch(data.TasteMatch)
 				}
-
-				@trophySection("star", "Family Top Five", "Highest-rated by the whole crew.") {
-					if len(data.TopMovies) > 0 {
-						@components.TopMovieList(data.TopMovies)
-					} else {
-						@components.TrophyEmptyState("star", "Our chart is warming up", "Rate a movie as a family to unlock the top five.")
+				<div id="top-five">
+					@trophySection("star", "Family Top Five", "Highest-rated by the whole crew.") {
+						if len(data.TopMovies) > 0 {
+							@components.TopMovieList(data.TopMovies)
+						} else {
+							@components.TrophyEmptyState("star", "Our chart is warming up", "Rate a movie as a family to unlock the top five.")
+						}
 					}
-				}
+				</div>
 			}
 		</main>
 	}

@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"fmt"
 	"net/url"
 	"strconv"
 
@@ -71,8 +72,7 @@ func (f RatingFilter) CaughtUp() bool {
 templ DashboardPage(data DashboardData) {
 	@layout.Base("Dashboard") {
 		@layout.Header(data.Authenticated, "movies")
-
-		<main class="page stack-12" id="dashboard-content" hx-history="false">
+		<main class="page dashboard" id="dashboard-content" hx-history="false">
 			@DashboardContent(data)
 		</main>
 	}
@@ -82,24 +82,28 @@ templ DashboardPage(data DashboardData) {
 templ DashboardContent(data DashboardData) {
 	<!-- Search Section: only for people who can add movies -->
 	if data.Authenticated {
-		<section class="card">
-			<h2 class="card-title">
+		<dialog id="add-movie" class="card" aria-labelledby="add-title">
+			<form method="dialog" hx-boost="false">
+				<button class="btn-icon" aria-label="Close search">&times;</button>
+			</form>
+			<h2 id="add-title" class="card-title">
 				@components.Icon("search", "text-neon-rose")
 				<span>Add movie</span>
 			</h2>
-
 			<div class="flex flex-col sm:flex-row sm:items-end gap-4">
-				<div class="sm:flex-1">
+				<div class="min-w-0 sm:flex-1">
 					<label for="movie-search" class="field-label">Search TMDB</label>
 					<input
 						type="search"
-						id="movie-search"
+						id="movie-search" maxlength="120"
 						name="q"
+						autofocus
 						placeholder="Search for a movie…"
 						class="input-field"
 						hx-get="/api/tmdb/search"
 						hx-trigger="input changed delay:300ms, search"
 						hx-target="#search-results"
+						hx-sync="this:replace"
 					/>
 				</div>
 				<div class="sm:w-56">
@@ -118,18 +122,17 @@ templ DashboardContent(data DashboardData) {
 					</select>
 				</div>
 			</div>
-
-			<div id="search-results" class="mt-4"></div>
-		</section>
+			<div id="search-feedback"></div>
+			<div id="search-results" aria-live="polite" class="mt-4"></div>
+		</dialog>
 	}
-
 	<!-- Groups Section -->
 	if len(data.Groups) == 0 {
 		<div class="empty-state">
 			@components.Icon("film-reel", "")
 			<h2>No movies yet</h2>
 			if data.Authenticated {
-				<p>Search for a movie above to start your collection.</p>
+				<p>Choose Add movie to start your collection.</p>
 			} else {
 				<p>Check back after the next movie night.</p>
 			}
@@ -142,41 +145,87 @@ templ DashboardContent(data DashboardData) {
 			<p class="nudge-caught-up">
 				{ data.Filter.Needs.Name } has rated every movie. <a href="/?needs=">Show all movies</a>
 			</p>
-		}
-		for _, group := range data.Groups {
-			if shown := data.Filter.Shown(group.Entries); len(shown) > 0 {
-				@GroupSection(data, group, shown)
+		} else {
+			if data.Filter.Needs != nil {
+				<div class="filter-notice">
+					<span>Waiting for { data.Filter.Needs.Name } to rate</span>
+					<a href="/?needs=">Show all movies</a>
+				</div>
 			}
+			{{ groups := data.visibleGroups() }}
+			<div class="deck-bar">
+				<label class="group-selector">
+					<span class="sr-only">Choose movie group</span>
+					<span class="group-name" aria-hidden="true"></span>
+					<select id="view-group">
+						for _, group := range groups {
+							<option value={ strconv.Itoa(group.Number) }>{ fmt.Sprintf("Group %02d", group.Number) }</option>
+						}
+					</select>
+				</label>
+				<div class="capacity">
+					<span class="segments" aria-hidden="true"></span>
+					<span id="pick-count"></span>
+				</div>
+				<button class="btn-secondary surprise" type="button" data-deck="random">
+					<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+						<rect x="1" y="1" width="22" height="22" rx="4" fill="currentColor"></rect>
+						<path fill="#ffdc64" d="M5 5h3v3H5zm11 11h3v3h-3zm-5.5-5.5h3v3h-3zM16 5h3v3h-3zM5 16h3v3H5z"></path>
+					</svg>
+					Surprise me
+				</button>
+			</div>
+			<div class="living-room">
+				@components.Television(data.Authenticated)
+				<div class="collection">
+					for _, group := range groups {
+						@groupSection(data, group)
+					}
+				</div>
+			</div>
 		}
+		<footer class="video-footer">
+			<span id="rating-total"></span>
+			<span class="barcode" aria-hidden="true"></span>
+			<span class="rewind-sticker">Be kind ◀◀ Rewind</span>
+			<span class="barcode" aria-hidden="true"></span>
+			if data.Authenticated {
+				<a href="/stats#top-five" hx-boost="false">@components.Icon("trophy", "") Family top five ›</a>
+			}
+		</footer>
 	}
 }
 
-// ratingNudge is the line above the groups: who still has movies to rate,
-// and a filter for the movies one person has not rated. Choosing someone
-// reloads the page; the server remembers the choice in the dv_me cookie.
+type visibleGroup struct {
+	GroupData
+	shown []*model.Entry
+}
+
+func (data DashboardData) visibleGroups() []visibleGroup {
+	var groups []visibleGroup
+	for _, group := range data.Groups {
+		if shown := data.Filter.Shown(group.Entries); len(shown) > 0 {
+			groups = append(groups, visibleGroup{group, shown})
+		}
+	}
+	return groups
+}
+
+func (f RatingFilter) remaining(person *model.Person) int {
+	for _, w := range f.Waiting {
+		if w.Person.ID == person.ID {
+			return w.Count
+		}
+	}
+	return 0
+}
+
+// Counts and the remembered filter cover the full collection, across groups.
 templ ratingNudge(persons []*model.Person, filter RatingFilter) {
-	<div class="nudge-bar">
-		<p class="nudge-waiting">
-			if len(filter.Waiting) == 0 {
-				Everyone has rated every movie.
-			} else {
-				<span class="nudge-label">Waiting on</span>
-				for _, w := range filter.Waiting {
-					<a
-						href={ templ.SafeURL("/?needs=" + url.QueryEscape(w.Person.Initial)) }
-						class={ "nudge-link", w.Person.ColorClass() }
-						title={ "Show the movies " + w.Person.Name + " hasn't rated" }
-					>
-						<span class="nudge-initial" aria-hidden="true">{ w.Person.Initial }</span>
-						<span class="sr-only">{ w.Person.Name }:</span>
-						<span class="nudge-count">{ strconv.Itoa(w.Count) }</span>
-					</a>
-				}
-			}
-		</p>
+	<section class="nudge-bar" aria-label="Missing ratings across all groups">
 		<form method="get" action="/" class="nudge-filter">
-			<label for="needs-select" class="nudge-label">Needs rating from</label>
-			<select id="needs-select" name="needs" class="input-field nudge-select" onchange="this.form.submit()">
+			<label for="needs-select">Still to rate</label>
+			<select id="needs-select" name="needs" aria-label="Needs rating from" onchange="this.form.submit()">
 				<option value="" selected?={ filter.Needs == nil }>Anyone</option>
 				for _, person := range persons {
 					<option value={ person.Initial } selected?={ filter.Needs != nil && filter.Needs.ID == person.ID }>{ person.Name }</option>
@@ -184,26 +233,56 @@ templ ratingNudge(persons []*model.Person, filter RatingFilter) {
 			</select>
 			<noscript><button type="submit" class="btn-secondary btn-sm">Show</button></noscript>
 		</form>
-	</div>
-}
-
-// Count the whole group even when filtering. Reorders require all entries.
-templ GroupSection(data DashboardData, group GroupData, shown []*model.Entry) {
-	{{ sortable := data.Authenticated && data.Filter.Needs == nil }}
-	<section class={ "group-section", templ.KV("is-current", group.Number == data.CurrentGroup) } id={ "group-" + strconv.Itoa(group.Number) }>
-		<div class="group-head">
-			<h2 class="group-title">
-				<span>Group { strconv.Itoa(group.Number) }</span>
-			</h2>
-			<span class="group-count">
-				{ strconv.Itoa(len(group.Entries)) } out of { strconv.Itoa(data.GroupState.Capacity(group.Number)) }
-			</span>
-		</div>
-
-		<div class={ "poster-grid", templ.KV("sortable-grid", sortable) } data-group={ strconv.Itoa(group.Number) }>
-			for _, entry := range shown {
-				@components.PosterCard(entry, data.Persons, sortable)
+		<div class="family">
+			for _, person := range persons {
+				{{ count := filter.remaining(person) }}
+				if count > 0 {
+					{{ selected := filter.Needs != nil && filter.Needs.ID == person.ID }}
+					<a
+						href={ templ.SafeURL("/?needs=" + url.QueryEscape(person.Initial)) }
+						class={ "nudge-link", person.ColorClass(), templ.KV("selected", selected) }
+					>
+						@components.Avatar(person)
+						<span>
+							<strong>{ person.Name }</strong>
+							<span class="nudge-count">{ strconv.Itoa(count) }</span>
+							if count == 1 {
+								tape left
+							} else {
+								tapes left
+							}
+						</span>
+					</a>
+				} else {
+					<span class={ "nudge-link", person.ColorClass() }>
+						@components.Avatar(person)
+						<span><strong>{ person.Name }</strong> All rated!</span>
+					</span>
+				}
 			}
 		</div>
+	</section>
+}
+
+templ groupSection(data DashboardData, group visibleGroup) {
+	{{ sortable := data.Authenticated && data.Filter.Needs == nil }}
+	{{ capacity := data.GroupState.Capacity(group.Number) }}
+	<section
+		class="group-section"
+		id={ "group-" + strconv.Itoa(group.Number) }
+		data-count={ strconv.Itoa(len(group.Entries)) }
+		data-capacity={ strconv.Itoa(capacity) }
+	>
+		<h2 class="group-title">
+			Group { strconv.Itoa(group.Number) } · { strconv.Itoa(len(group.Entries)) } out of { strconv.Itoa(capacity) }
+		</h2>
+		<ol class={ "tape-stack", templ.KV("sortable-grid", sortable) } data-group={ strconv.Itoa(group.Number) }>
+			for _, entry := range group.shown {
+				@components.Tape(entry, data.Persons, sortable)
+			}
+		</ol>
+		if sortable && len(group.shown) > 1 {
+			<button type="button" class="reorder-toggle" aria-pressed="false">Reorder tapes</button>
+		}
 	</section>
 }

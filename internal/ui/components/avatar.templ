@@ -1,0 +1,40 @@
+package components
+
+import "github.com/drywaters/dejaview/internal/model"
+
+// Avatar matches the person's chosen colour. Names remain visible next to it.
+templ Avatar(person *model.Person) {
+	<svg class="character" viewBox="0 0 64 64" aria-hidden="true">
+		<circle cx="32" cy="33" r="30" fill="#fff2d6"></circle>
+		<g stroke="#221931" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+			<circle cx="32" cy="33" r="27" fill="var(--label)"></circle>
+			switch person.Color {
+				case "cyan":
+					<path d="M14 18Q11 5 26 10Q31 1 42 10Q59 5 55 22Q41 15 26 21Z" fill="#20243d"></path>
+					<path d="M13 28h16l2 3h3l2-3h15l-2 9q-1 5-11 3l-4-7h-4l-3 7q-10 3-12-3Z" fill="#1a182a"></path>
+					<path stroke="white" stroke-width="2" d="m19 35 4-4m18 4 4-4"></path>
+					<path d="M28 50q4 4 8 0" fill="none"></path>
+				case "rose":
+					<path d="M10 29Q3 12 17 11Q22 1 32 8Q45 0 48 11Q63 13 53 31L42 18Q30 28 10 29Z" fill="#fa6867"></path>
+					<path fill="#ffde50" d="m14 10-5-4 1 7-6 3 7 1 1 6 4-6 6 1-4-6 4-5z"></path>
+					<path d="M18 35q4-7 8 0m11-2q4-5 8 0" fill="none"></path>
+					<path d="M24 42h15q-7 15-15 0" fill="#ff565e"></path>
+				case "amber":
+					<path d="M11 25Q9 5 29 5T54 26Z" fill="#39b7b1"></path>
+					<path fill="#49dec4" d="M12 25q14-5 45-5 13 6-19 8Z"></path>
+					<path d="M22 34v4m17-5v4" stroke-width="4"></path>
+					<path d="M26 43q6 6 13-1" fill="none"></path>
+					<path fill="#f16950" d="M41 44q-2 13-9 3Z"></path>
+				case "violet":
+					<path d="M8 27Q3 15 14 16Q9 6 23 10Q25 1 34 9Q46 1 47 12Q59 9 54 26L44 19Q39 28 30 20Q20 26 19 20Z" fill="#814fc8"></path>
+					<path d="M23 33v3m18-3v3" stroke-width="4"></path>
+					<path d="m27 46 6 2 6-4M15 41h2m29 0h2" fill="none"></path>
+				case "mint":
+					<path d="M8 25q10-24 24-11Q47 1 56 23L41 17Q33 32 20 19Z" fill="#007963"></path>
+					<path d="M23 33v3m18-3v3M25 44q7 9 15 0" fill="none"></path>
+					<circle cx="22" cy="34" r="7" fill="none"></circle>
+					<circle cx="41" cy="34" r="7" fill="none"></circle>
+			}
+		</g>
+	</svg>
+}

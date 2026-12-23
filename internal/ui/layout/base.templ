@@ -1,56 +1,36 @@
 package layout
 
-import "github.com/drywaters/dejaview/internal/ui/components"
-
 templ Base(title string) {
 	<!DOCTYPE html>
 	<html lang="en">
-	<head>
-		<meta charset="UTF-8"/>
-		<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-		<meta name="theme-color" content="#0d0a12"/>
-		<title>{ title } | DejaView</title>
-
-		<!-- Favicons -->
-		<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/>
-		<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"/>
-		<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png"/>
-		<link rel="icon" type="image/x-icon" href="/favicon.ico"/>
-		<link rel="manifest" href="/site.webmanifest"/>
-
-		<!-- Fonts -->
-		<link rel="preconnect" href="https://fonts.googleapis.com"/>
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-		<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400..800;1,400&family=IBM+Plex+Mono:wght@400;500;600&family=Unbounded:wght@500..800&family=VT323&display=swap" rel="stylesheet"/>
-
-		<!-- HTMX -->
-		<script src={ AssetURL("/static/htmx.min.js") }></script>
-
-		<!-- Drag and Drop -->
-		<script src={ AssetURL("/static/dragdrop.js") } defer></script>
-
-		<!-- Tailwind + Custom Styles -->
-		<link rel="stylesheet" href={ AssetURL("/static/styles.css") }/>
-
-		<!-- Analytics -->
-		@umamiScript()
-	</head>
-	<body class="dv-page dv-grain dv-crt tape-worn antialiased min-h-screen overflow-x-hidden" hx-boost="true">
-		<!-- Marquee: the VCR on-screen display strip -->
-		<div class="marquee-container" aria-hidden="true">
-			<div class="marquee-track">
-				<span><b>&#9654;</b> Play <b>&#9733;</b> Now playing <b>&#9733;</b> Family movie night <b>&#9733;</b> Be kind, rewind <b>&#9733;</b> Now playing <b>&#9733;</b> Family movie night <b>&#9733;</b> Be kind, rewind <b>&#9733;</b></span>
-				<span><b>&#9654;</b> Play <b>&#9733;</b> Now playing <b>&#9733;</b> Family movie night <b>&#9733;</b> Be kind, rewind <b>&#9733;</b> Now playing <b>&#9733;</b> Family movie night <b>&#9733;</b> Be kind, rewind <b>&#9733;</b></span>
-			</div>
-		</div>
-
-		<!-- Toast Container -->
-		<div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2"></div>
-
-		{ children... }
-
-		@toastScript()
-	</body>
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<meta name="theme-color" content="#f7eac8"/>
+			<title>{ title } | DejaView</title>
+			<!-- Favicons -->
+			<link rel="apple-touch-icon" sizes="180x180" href={ AssetURL("/apple-touch-icon.png") }/>
+			<link rel="icon" type="image/png" sizes="32x32" href={ AssetURL("/favicon-32x32.png") }/>
+			<link rel="icon" type="image/png" sizes="16x16" href={ AssetURL("/favicon-16x16.png") }/>
+			<link rel="icon" type="image/x-icon" href={ AssetURL("/favicon.ico") }/>
+			<link rel="icon" type="image/svg+xml" sizes="any" href={ AssetURL("/static/favicon.svg") }/>
+			<link rel="manifest" href={ AssetURL("/site.webmanifest") }/>
+			<link rel="preload" as="font" href="/static/fonts/shrikhand.woff2" type="font/woff2" crossorigin/>
+			<!-- HTMX -->
+			<script src={ AssetURL("/static/htmx.min.js") }></script>
+			<script src={ AssetURL("/static/living-room.js") } defer></script>
+			<script src={ AssetURL("/static/dragdrop.js") } defer></script>
+			<!-- Tailwind + Custom Styles -->
+			<link rel="stylesheet" href={ AssetURL("/static/styles.css") }/>
+			<!-- Analytics -->
+			@umamiScript()
+		</head>
+		<body class="dv-page" hx-boost="true">
+			<!-- Toast Container -->
+			<div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2"></div>
+			{ children... }
+			@toastScript()
+		</body>
 	</html>
 }
 
@@ -122,7 +102,8 @@ templ toastScript() {
 				toast.appendChild(badge);
 				toast.appendChild(msgSpan);
 
-				const container = document.getElementById('toast-container');
+				const container = (type === 'error' && document.querySelector('dialog[open] #search-feedback'))
+					|| document.getElementById('toast-container');
 				container.appendChild(toast);
 
 				setTimeout(() => {
@@ -146,25 +127,32 @@ templ toastScript() {
 	</script>
 }
 
+templ Wordmark() {
+	<a href="/" class="wordmark" aria-label="DejaView home">
+		DejaView
+		<svg aria-hidden="true" viewBox="0 0 40 40" fill="currentColor">
+			<path d="M12 5l3 11 10 2-10 3-3 12-3-12-9-3 9-2ZM30 0l2 7 7 1-7 2-2 8-2-8-6-2 6-1Z"></path>
+		</svg>
+	</a>
+}
+
 templ Header(isAuthenticated bool, current string) {
 	<header class="header-bar">
 		<div class="header-inner">
-			<a href="/" class="wordmark" aria-label="DejaView home">
-				@components.Icon("clapperboard-logo", "dv-mark")
-				<span class="wordmark-text">Deja<em>View</em></span>
-			</a>
-			<div class="header-osd" aria-hidden="true">
-				<span class="osd"><span class="osd-blink">&#9654;</span> Play</span>
-				<span class="osd osd-dim">SP 0:00:00</span>
-			</div>
+			@Wordmark()
 			<nav class="nav nav-inline" aria-label="Main">
 				@navLinks(isAuthenticated, current)
 			</nav>
+			if isAuthenticated && current == "movies" {
+				<button class="btn-primary add-movie" type="button" aria-haspopup="dialog" aria-controls="add-movie">
+					<span aria-hidden="true">+</span> Add movie
+				</button>
+			}
 			<!-- Phones: the same links in a menu that drops below the header. -->
 			<details class="nav-menu">
-				<summary class="nav-link nav-menu-toggle">
+				<summary class="nav-link nav-menu-toggle" aria-label="Menu">
 					<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
 					</svg>
 					<span>Menu</span>
 				</summary>
@@ -177,7 +165,7 @@ templ Header(isAuthenticated bool, current string) {
 }
 
 templ navLinks(isAuthenticated bool, current string) {
-	@navLink("/", "Movies", current == "movies")
+	@navLink("/", "Movies", current == "movies" || current == "detail")
 	if isAuthenticated {
 		@navLink("/stats", "Trophy room", current == "stats")
 		@navLink("/people", "People", current == "people")

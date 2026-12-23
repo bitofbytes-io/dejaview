@@ -101,7 +101,9 @@ Migration 003 seeds four example people (D, J, C and A) with the colours cyan, r
 
 Deleting or moving the last movie out of a group compacts later group numbers in the same transaction. Dashboard add requests carry `group_version`; an invalidated selection returns HTTP 409 and refreshes the groups. Numeric callers may omit the version to target the current numbering at request start; repository writes also reject numbering changes while waiting for the write lock. Reorders identify every entry by UUID and reject a changed group. The historical first group retains its eight-pick total until it disappears; a later group renumbered to 1 keeps the normal nine-pick total. Migration 015 persists this state independently of group numbers.
 
-The dashboard nudges people to rate: each poster shows a dashed initial for everyone who hasn't rated it yet, a **Waiting on** line above the groups counts each person's unrated movies, and the **Needs rating from** dropdown (or `/?needs=<initial>`) shows only one person's unrated movies. The choice is remembered in a `dv_me` cookie, which is just a default for the filter, not a login; choose **Anyone** (`/?needs=`) to see every movie again.
+On the Living Room dashboard, choose a group and tap a VHS tape to load it on the TV. Tap the TV or the selected tape to open the movie. **Surprise me** picks a different tape from the visible group. When signed in, use **Add movie** to search TMDB, **Reorder tapes** to change the order with arrows, or drag the tapes directly.
+
+The initials below the TV show scores for the selected movie. A dashed initial marks a missing rating. **Still to rate** counts each person's unrated movies across all groups. Choose a name or visit `/?needs=<initial>` to see only that person's remaining picks. The `dv_me` cookie remembers this filter. Choose **Anyone** or **Show all movies** (`/?needs=`) to clear it and enable reordering again.
 
 No configuration is needed beyond running migration 013, which adds `persons.color`.
 

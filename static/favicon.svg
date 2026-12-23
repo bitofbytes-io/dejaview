@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>DejaView</title>
+  <defs>
+    <clipPath id="glass">
+      <path d="M19 33Q54 27 87 33Q94 34 95 40Q99 64 95 88Q94 94 87 95Q54 101 19 95Q13 94 12 88Q8 64 12 40Q13 34 19 33Z"/>
+    </clipPath>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="#211c31"/>
+  <g clip-path="url(#glass)">
+    <path fill="#ed4836" d="M8 28h92v21H8z"/>
+    <path fill="#ff832e" d="M8 47h92v19H8z"/>
+    <path fill="#ffca37" d="M8 64h92v19H8z"/>
+    <path fill="#00a5a8" d="M8 81h92v19H8z"/>
+  </g>
+  <path d="M43 45L73 64 43 83Z" stroke="#211c31" stroke-linejoin="round" stroke-width="7" fill="#fff6de"/>
+  <g fill="#fff1cf">
+    <circle cx="111" cy="42" r="7"/>
+    <circle cx="111" cy="62" r="7"/>
+    <path d="M104 77h14v3h-14zm0 7h14v3h-14zm0 7h14v3h-14z"/>
+  </g>
+  <path d="M109 46l4-8m-4 20 4 8" stroke="#211c31" stroke-width="3" stroke-linecap="round"/>
+</svg>
