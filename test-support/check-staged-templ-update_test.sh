@@ -42,6 +42,8 @@ expect_allow() {
   git clean -q -ffd
 }
 
+expect_reject "empty staged diff"
+
 # Renaming the workflow to a *_templ.go name is invisible to git apply --numstat.
 git mv .github/workflows/ci.yml ok_templ.go
 git diff --cached --binary > "${work}/rename.patch"
