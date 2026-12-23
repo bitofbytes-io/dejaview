@@ -17,7 +17,6 @@ import (
 	"github.com/drywaters/dejaview/internal/tmdb"
 	"github.com/drywaters/dejaview/internal/ui/pages"
 	"github.com/drywaters/dejaview/internal/ui/partials"
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
@@ -62,10 +61,8 @@ func NewMovieHandler(movieRepo movieRepository, entryRepo movieEntryRepository, 
 func (h *MovieHandler) MovieDetailPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	entryIDStr := chi.URLParam(r, "id")
-	entryID, err := uuid.Parse(entryIDStr)
-	if err != nil {
-		http.Error(w, "Invalid entry ID", http.StatusBadRequest)
+	entryID, ok := parseIDParam(w, r, invalidEntryID)
+	if !ok {
 		return
 	}
 
