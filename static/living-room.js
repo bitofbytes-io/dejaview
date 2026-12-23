@@ -121,10 +121,17 @@
     document.addEventListener('refreshGroups', event => {
         const dialog = event.target.closest('#add-movie');
         if (!dialog) return;
-        addedTo = dialog.querySelector('#add-group-select').value;
+        // A stale group also triggers a refresh. Keep its error outside the
+        // dialog, which will be removed when the dashboard is replaced.
+        const feedback = dialog.querySelector('#search-feedback');
+        document.getElementById('toast-container').append(...feedback.children);
         dialog.close();
     });
     document.addEventListener('htmx:afterRequest', ({ detail }) => {
+        if (detail.successful && detail.elt.matches('.search-result-actions')) {
+            // Remember only a committed add, not a rejected group number.
+            addedTo = detail.requestConfig.parameters.group_number;
+        }
         if (detail.failed && detail.target?.id === 'search-results') {
             detail.target.textContent = 'Search failed. Try again in a moment.';
         }
