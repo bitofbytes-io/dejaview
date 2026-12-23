@@ -1,6 +1,7 @@
 package components
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/drywaters/dejaview/internal/model"
@@ -43,7 +44,7 @@ templ Tape(entry *model.Entry, persons []*model.Person, sortable bool) {
 			data-ratings={ strconv.Itoa(entry.RatingCount()) }
 		>
 			<span class={ "tape-label", entryPickerColor(entry) }>
-				<span class="tape-number" aria-hidden="true"></span>
+				<span class="tape-number" aria-hidden="true">{ fmt.Sprintf("%02d", entry.Position) }</span>
 				<span class="tape-title">{ movie.Title }</span>
 				if entry.PickedByPerson != nil {
 					<span class="tape-picker" title={ "Picked by " + entry.PickedByPerson.Name }>

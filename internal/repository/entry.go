@@ -154,7 +154,7 @@ func scanPoster(row pgx.Row, extra ...any) (*model.Entry, error) {
 }
 
 func dashboardEntries(ctx context.Context, tx pgx.Tx) ([]*model.Entry, error) {
-	const query = `SELECT ` + posterColumns + `, m.runtime_minutes,
+	const query = `SELECT ` + posterColumns + `, e.position, m.runtime_minutes,
 		jsonb_build_object('backdrop_path', m.metadata_json->'backdrop_path')` + entryJoins + `
 		ORDER BY e.group_number DESC, e.position DESC`
 	rows, err := tx.Query(ctx, query)
@@ -165,12 +165,14 @@ func dashboardEntries(ctx context.Context, tx pgx.Tx) ([]*model.Entry, error) {
 
 	var entries []*model.Entry
 	for rows.Next() {
+		var position int
 		var runtime *int
 		var metadata []byte
-		entry, err := scanPoster(rows, &runtime, &metadata)
+		entry, err := scanPoster(rows, &position, &runtime, &metadata)
 		if err != nil {
 			return nil, err
 		}
+		entry.Position = position
 		entry.Movie.RuntimeMinutes = runtime
 		entry.Movie.MetadataJSON = metadata
 		entries = append(entries, entry)
