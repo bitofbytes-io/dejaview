@@ -10,9 +10,7 @@
     function loadTape(tape) {
         const deck = tape.closest('.dashboard');
         const screen = deck.querySelector('.glass');
-        const stack = tape.closest('.tape-stack');
         const data = tape.dataset;
-        const index = [...stack.children].indexOf(tape.parentElement);
         deck.querySelector('.tape[aria-current]')?.removeAttribute('aria-current');
         tape.setAttribute('aria-current', 'true');
         try {
@@ -36,7 +34,7 @@
         }
         screen.href = tape.href;
         deck.querySelector('.rate-movie').href = tape.href;
-        screen.querySelector('.counter').textContent = 'SP  ' + pad(index + 1);
+        screen.querySelector('.counter').textContent = 'SP  ' + tape.querySelector('.tape-number').textContent;
         screen.querySelector('strong').textContent = tape.querySelector('.tape-title').textContent;
         screen.querySelector('small').textContent = [
             data.picker && 'Picked by ' + data.picker, data.runtime
@@ -137,6 +135,10 @@
         }
     });
     document.addEventListener('tapesReordered', event => {
+        // A successful reorder saves descending positions for the complete group.
+        // Filtered groups cannot be reordered.
+        const numbers = event.target.querySelectorAll('.tape-number');
+        numbers.forEach((number, i) => { number.textContent = pad(numbers.length - i); });
         const current = event.target.querySelector('.tape[aria-current]');
         if (current) loadTape(current);
     });

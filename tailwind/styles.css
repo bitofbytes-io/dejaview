@@ -378,7 +378,7 @@ button:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; box-sha
 .playing-ratings { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 18px; }
 
 /* Tape cases */
-.tape-stack { counter-reset: movie; display: flex; flex-direction: column; gap: max(6px,.55cqw); min-width: 0; isolation: isolate; }
+.tape-stack { display: flex; flex-direction: column; gap: max(6px,.55cqw); min-width: 0; isolation: isolate; }
 .tape {
   background: linear-gradient(176deg,#27252e,#3d3a42 13%,#25222a 24%,#1c1922);
   position: relative;
@@ -437,11 +437,10 @@ button:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; box-sha
 }
 .tape-score { min-width: 2.35em; justify-content: center; color: #fff7de; display: flex; align-items: center; gap: 4px; font: 400 clamp(17px,2cqw,28px)/1 var(--font-osd); white-space: nowrap; }
 
-.tape-case { counter-increment: movie; display: flex; align-items: center; position: relative; }
+.tape-case { display: flex; align-items: center; position: relative; }
 .tape-case:has([aria-current])::before {
   content: ""; position: absolute; right: 103%; border-left: 1.1cqw solid #d63330; border-block: .8cqw solid transparent;
 }
-.tape-number::before { content: counter(movie, decimal-leading-zero); }
 .tape-score [aria-hidden] { color: #ffca40; font-size: .74em; }
 .tape-ratings, .move-tape { display: none; }
 .move-tape button { font: 700 22px/1 var(--font-sans); }

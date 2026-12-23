@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/drywaters/dejaview/internal/model"
@@ -88,4 +89,31 @@ func TestLivingRoomTapeDataAndReordering(t *testing.T) {
 	data.Filter = RatingFilter{Needs: people[1], Waiting: []Waiting{{Person: people[1], Count: 2}}}
 	filtered := render(t, DashboardContent(data))
 	assertOmits(t, filtered, "Reorder tapes", "data-move=")
+}
+
+func TestTapeNumbersUseSavedPositions(t *testing.T) {
+	newest, people := ratedEntry()
+	newest.Position = 9
+	newest.GroupNumber = 2
+	newest.Movie.Title = "Ninth pick"
+	previous := &model.Entry{ID: uuid.New(), GroupNumber: 2, Position: 8, Movie: &model.Movie{Title: "Tenet"}}
+	old := &model.Entry{ID: uuid.New(), GroupNumber: 1, Position: 1, Movie: &model.Movie{Title: "Old pick"}}
+	data := DashboardData{Persons: people, CurrentGroup: 2, Authenticated: true,
+		Groups: []GroupData{{Number: 2, Entries: []*model.Entry{newest, previous}}, {Number: 1, Entries: []*model.Entry{old}}}}
+	assertTape := func(html, title, number string) {
+		t.Helper()
+		assertContains(t, html, `class="tape-number" aria-hidden="true">`+number+`</span> <span class="tape-title">`+title+`</span>`)
+	}
+	html := render(t, DashboardContent(data))
+	assertTape(html, "Ninth pick", "09")
+	assertTape(html, "Tenet", "08")
+	assertTape(html, "Old pick", "01")
+	if strings.Index(html, "Ninth pick") >= strings.Index(html, "Tenet") || strings.Index(html, "Tenet") >= strings.Index(html, "Old pick") {
+		t.Fatal("newest-first group order changed")
+	}
+	data.Filter = RatingFilter{Needs: people[0], Waiting: []Waiting{{Person: people[0], Count: 2}}}
+	filtered := render(t, DashboardContent(data))
+	assertOmits(t, filtered, "Ninth pick", "Reorder tapes")
+	assertTape(filtered, "Tenet", "08")
+	assertTape(filtered, "Old pick", "01")
 }

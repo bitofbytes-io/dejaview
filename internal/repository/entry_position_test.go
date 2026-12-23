@@ -24,9 +24,21 @@ func TestEntryReorderPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		var ids []uuid.UUID
+		position := 0
 		for _, entry := range entries {
 			if entry.GroupNumber == 1 {
+				position++
+			}
+		}
+		for _, entry := range entries {
+			if entry.GroupNumber == 1 {
+				if entry.Position != position {
+					t.Fatalf("dashboard entry %s position %d, want %d", entry.ID, entry.Position, position)
+				}
+				position--
 				ids = append(ids, entry.ID)
+			} else if entry.GroupNumber != 2 || entry.ID != other.ID || entry.Position != 1 {
+				t.Fatalf("unexpected entry in other group: %+v", entry)
 			}
 		}
 		return ids
@@ -84,4 +96,5 @@ func TestEntryReorderPostgres(t *testing.T) {
 	if fourth.Position != 4 {
 		t.Fatalf("new entry position %d, want 4", fourth.Position)
 	}
+	assertOrder(fourth.ID, first.ID, third.ID, second.ID)
 }
