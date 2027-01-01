@@ -7,13 +7,12 @@ Dejaview is a self-hosted movie tracker for maintaining a watch list, recording 
 - Docker 24+
 - PostgreSQL 15+
 - A [TMDB API Read Access Token](https://developer.themoviedb.org/docs/authentication-application)
-- Go 1.27.5 or later, [Templ](https://templ.guide/), the [Tailwind CSS CLI](https://github.com/tailwindlabs/tailwindcss/releases), and Goose when building from a fresh clone
+- Go 1.27.5 or later, the [Tailwind CSS CLI](https://github.com/tailwindlabs/tailwindcss/releases), and Goose when building from a fresh clone
 - For `make test`, use a platform supported by Go's race detector (see `go help build`). Outside macOS, enable cgo and install a C compiler.
 
-Generated Templ and CSS files are not committed, so prepare them before building the image:
+Generate the untracked Go and CSS files before building the image. `make templ` runs the [Templ](https://templ.guide/) version specified in `go.mod` without a separate CLI installation.
 
 ```bash
-go install github.com/a-h/templ/cmd/templ@v0.3.1020
 make templ tail-prod
 docker build -t dejaview:local .
 ```
